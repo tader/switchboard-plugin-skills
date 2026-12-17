@@ -1,0 +1,7 @@
+{
+  "id": "skills",
+  "name": "Skills",
+  "version": "0.0.0",
+  "description": "Manage versioned SKILL.md instructions and share folders with selected clients.",
+  "icon": "icon.svg"
+}
