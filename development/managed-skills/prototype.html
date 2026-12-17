@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Skills · Switchboard design</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafafa;
+      --surface: white;
+      --line: #dedee4;
+      --ink: #18181b;
+      --muted: #595961;
+      --accent: #4338ca;
+      --wash: #eef2ff;
+      --hover: #f4f4f5;
+      --red: #b91c1c;
+      --delete: #fff1f2;
+      --add: #ecfdf5;
+      --green: #066348;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #09090b;
+        --surface: #18181b;
+        --line: #414147;
+        --ink: #fafafa;
+        --muted: #b3b3bd;
+        --accent: #b4bdff;
+        --wash: #26274c;
+        --hover: #28282f;
+        --red: #fda4af;
+        --delete: #441621;
+        --add: #06392c;
+        --green: #a7f3d0;
+      }
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font:
+        14px/1.5 Inter,
+        system-ui,
+        sans-serif;
+    }
+    main,
+    header {
+      max-width: 1120px;
+      margin: auto;
+      padding: 0 28px;
+    }
+    header,
+    .row,
+    .between,
+    footer,
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .between,
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    header {
+      padding-block: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand {
+      font-size: 16px;
+      letter-spacing: -0.4px;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+      vertical-align: middle;
+    }
+    .brand svg {
+      height: 24px;
+      width: 24px;
+      color: var(--accent);
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 27px;
+      letter-spacing: -0.9px;
+      font-weight: 650;
+    }
+    h2 {
+      font-size: 21px;
+      letter-spacing: -0.5px;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+    h3 {
+      font-size: 18px;
+      margin: 18px 0 10px;
+    }
+    small,
+    .sub,
+    footer {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .top {
+      margin: 27px 0 20px;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      font: inherit;
+      color: inherit;
+      max-width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+      padding: 8px 12px;
+    }
+    button,
+    select {
+      cursor: pointer;
+      font-weight: 500;
+      min-height: 37px;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      line-height: 1.3;
+    }
+    button:hover,
+    select:hover {
+      background: var(--hover);
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .primary {
+      color: #fff;
+      background: #4f46e5;
+      border-color: #4f46e5;
+    }
+    .primary:hover {
+      background: #4338ca;
+    }
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .subtle,
+    .link,
+    .item,
+    .group {
+      border: 0;
+      background: none;
+    }
+    .link {
+      display: inline;
+      color: var(--accent);
+      padding: 0;
+      min-height: 0;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .danger {
+      color: var(--red);
+    }
+    .panel {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      min-height: 545px;
+    }
+    aside {
+      padding: 18px 14px;
+      border-right: 1px solid var(--line);
+      min-width: 0;
+    }
+    input[type='search'] {
+      width: 100%;
+      margin-bottom: 14px;
+    }
+    .group,
+    .item {
+      width: 100%;
+      justify-content: start;
+      padding: 9px 10px;
+      text-align: left;
+      overflow-wrap: anywhere;
+      flex-wrap: nowrap;
+    }
+    .group {
+      font-weight: 600;
+      gap: 9px;
+      margin-top: 3px;
+    }
+    .group small {
+      margin-left: auto;
+      font-weight: 400;
+    }
+    .item {
+      padding-left: 36px;
+      font-weight: 450;
+    }
+    .item[aria-current='true'] {
+      color: var(--accent);
+      background: var(--wash);
+      font-weight: 600;
+    }
+    aside p {
+      padding: 8px 12px;
+    }
+    article {
+      min-width: 0;
+      padding: 27px 30px;
+    }
+    article > .between {
+      align-items: flex-start;
+    }
+    .meta {
+      margin: 9px 0 21px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .tabs {
+      display: flex;
+      gap: 16px;
+      border-bottom: 1px solid var(--line);
+      margin: 16px 0 22px;
+    }
+    .tabs button {
+      background: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      padding: 10px 2px;
+      color: var(--muted);
+    }
+    .tabs button[aria-pressed='true'] {
+      color: var(--accent);
+      border-color: currentColor;
+      font-weight: 600;
+    }
+    .prose {
+      font-size: 15px;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+      max-width: 66ch;
+    }
+    .prose p {
+      margin: 12px 0;
+    }
+    .bullet {
+      padding-left: 20px;
+      position: relative;
+    }
+    .bullet:before {
+      content: '•';
+      position: absolute;
+      left: 2px;
+      color: var(--muted);
+    }
+    .footline {
+      border-top: 1px solid var(--line);
+      margin-top: 30px;
+      padding-top: 16px;
+    }
+    textarea,
+    pre,
+    code {
+      font:
+        13px/1.7 ui-monospace,
+        SFMono-Regular,
+        Consolas,
+        monospace;
+    }
+    textarea {
+      width: 100%;
+      resize: vertical;
+      min-height: 290px;
+      padding: 14px;
+      margin: 10px 0;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      min-width: 0;
+    }
+    .diff {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      padding: 7px 0;
+    }
+    .diff div {
+      padding: 2px 10px;
+    }
+    .plus {
+      background: var(--add);
+      color: var(--green);
+    }
+    .minus {
+      background: var(--delete);
+      color: var(--red);
+    }
+    footer {
+      margin: 16px 0 32px;
+    }
+    dialog {
+      background: var(--surface);
+      color: inherit;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 24px;
+      width: min(540px, 95vw);
+    }
+    dialog::backdrop {
+      background: #09090b66;
+    }
+    dialog h2 {
+      overflow-wrap: anywhere;
+    }
+    dialog h2,
+    dialog p {
+      margin-bottom: 14px;
+    }
+
+    .tree {
+      padding-left: min(calc(var(--level) * 15px), 55px);
+    }
+    .tree .group {
+      padding-block: 7px;
+    }
+    .tree .item {
+      padding-block: 7px;
+    }
+    .group small {
+      font-size: 12px;
+    }
+    .sub,
+    .grant-name,
+    .effective,
+    #impact {
+      overflow-wrap: anywhere;
+    }
+    dialog[open]:has(#grantee) {
+      display: flex;
+      flex-direction: column;
+      max-height: 94dvh;
+      width: min(660px, 96vw);
+    }
+    .grant-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) 120px minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .grant-name {
+      padding-left: min(calc(var(--level) * 16px), 70px);
+      font-weight: 500;
+    }
+    .grant-name svg {
+      margin-right: 6px;
+      color: var(--muted);
+    }
+    .effective {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .grant-row select {
+      font-size: 13px;
+      padding: 6px;
+    }
+    .grant-row.changed .effective {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .dialog-actions {
+      flex-shrink: 0;
+      background: var(--surface);
+      padding: 14px 0 2px;
+    }
+    #impact {
+      margin: 12px 0 0;
+    }
+    #newName,
+    #parent {
+      width: 100%;
+      margin: 5px 0 16px;
+    }
+    #grantee {
+      max-width: 100%;
+    }
+    #grants {
+      margin-top: 10px;
+      overflow-y: auto;
+      min-height: 115px;
+      padding: 3px;
+      border-bottom: 1px solid var(--line);
+    }
+    @media (max-width: 540px) {
+      .grant-row {
+        grid-template-columns: minmax(0, 1fr) 110px;
+        gap: 2px 6px;
+      }
+      .grant-row .effective {
+        grid-column: 1 / -1;
+        padding-left: min(calc(var(--level) * 12px), 42px);
+      }
+      .grant-name {
+        padding-left: min(calc(var(--level) * 12px), 42px);
+      }
+      .grant-name svg {
+        display: none;
+      }
+      .grant-heading {
+        display: none;
+      }
+    }
+    #notice {
+      color: var(--green);
+      font-weight: 500;
+    }
+    #error {
+      color: var(--red);
+      margin-bottom: 8px;
+    }
+    #back {
+      display: none;
+    }
+    @media (max-width: 740px) {
+      header,
+      main {
+        padding-inline: 15px;
+      }
+      header {
+        gap: 14px;
+      }
+      .top {
+        margin-block: 18px;
+      }
+      .panel {
+        display: block;
+        min-height: 0;
+      }
+      aside {
+        border: none;
+      }
+      .detail aside,
+      .browse article {
+        display: none;
+      }
+      article {
+        padding: 17px;
+      }
+      .tabs {
+        gap: 13px;
+      }
+      #back {
+        display: inline-flex;
+        margin: 0 0 12px;
+        padding: 0;
+        color: var(--accent);
+      }
+      dialog {
+        padding: 14px;
+      }
+      .row {
+        gap: 8px;
+      }
+    }
+  </style>
+  <header>
+    <div class="row brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+        <path d="M3 6h7m6 0h5M3 18h3m6 0h9" />
+        <circle cx="13" cy="6" r="3" />
+        <circle cx="9" cy="18" r="3" /></svg
+      ><strong>Switchboard</strong> <small>Design preview</small>
+    </div>
+    <label class="row"
+      >View as
+      <select id="who">
+        <option value="0">Owner</option>
+        <option value="1">Customer X agent</option>
+        <option value="2">Customer Y agent</option>
+      </select></label
+    >
+  </header>
+  <main>
+    <div class="between top">
+      <div>
+        <h1>Skills</h1>
+        <p class="sub" id="summary"></p>
+      </div>
+      <div class="row" id="controls"></div>
+    </div>
+    <section class="panel detail" id="panel" aria-label="Skill library">
+      <aside>
+        <input type="search" id="search" placeholder="Search skills" aria-label="Search skills" />
+        <nav id="folders" aria-label="Folders"></nav>
+      </aside>
+      <article id="detail"></article>
+    </section>
+    <footer><span id="notice" role="status"></span><span>Sample data · Reload to reset</span></footer>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (value) =>
+      String(value).replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+      );
+    const icons = {
+      folder: 'M3 5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3Z',
+      file: 'M5 3h9l5 5v13H5Z M14 3v6h5 M9 13h6 M9 17h4',
+      add: 'M12 5v14 M5 12h14',
+      key: 'M14 14a6 6 0 1 0-4-4L3 17v4h4v-3h3v-3Z M16 8h.1',
+      back: 'M19 12H5m7-7-7 7 7 7',
+      link: 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+    };
+    function icon(key) {
+      return (
+        '<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="' +
+        icons[key] +
+        '"/></svg>'
+      );
+    }
+
+    const folders = [
+      { name: 'Library', parent: null },
+      { name: 'Personal', parent: 0 },
+      { name: 'Company', parent: 0 },
+      { name: 'Engineering', parent: 2 },
+      { name: 'Customers', parent: 0 },
+      { name: 'Customer X', parent: 4 },
+      { name: 'Operations', parent: 5 },
+      { name: 'Customer Y', parent: 4 },
+    ];
+    // Direct assignments per simulated credential. A missing entry inherits.
+    const grants = [null, { 1: 1, 2: 1, 5: 2 }, { 1: 1, 2: 1, 7: 2 }];
+    const modes = ['Hidden', 'Read', 'Edit'];
+    function resolve(id, assignments) {
+      let rank = 0,
+        source = null;
+      for (let i = id; i !== null; i = folders[i].parent) {
+        if (assignments[i] > rank) {
+          rank = assignments[i];
+          source = i;
+        }
+      }
+      return { rank, source };
+    }
+    const permission = (id, person = who) => (person === 0 ? 2 : resolve(id, grants[person]).rank);
+    const canRead = (id) => permission(id) > 0;
+    const canWrite = (id) => permission(id) === 2;
+    const audience = (id) =>
+      [1, 2]
+        .map((person) => 'Agent ' + (person === 1 ? 'X' : 'Y') + ' · ' + modes[permission(id, person)])
+        .join('   /   ');
+    function path(id) {
+      const names = [];
+      for (let i = id; i !== null && canRead(i); i = folders[i].parent) names.unshift(folders[i].name);
+      return names.join(' / ');
+    }
+    function tree(parent = null, level = 0) {
+      return folders.flatMap((f, i) => (f.parent === parent ? [{ i, level }, ...tree(i, level + 1)] : []));
+    }
+    const skills = [];
+    const doc = (name, description, body) =>
+      '---\nname: ' + name + '\ndescription: ' + description + '\n---\n' + body;
+    function seed(folder, name, description, bodies, id = crypto.randomUUID()) {
+      skills.push({
+        folder,
+        id,
+        versions: bodies.map((body, i) => ({
+          text: doc(name, description, body),
+          by: i === 1 ? 'Customer X agent' : 'Owner',
+          action: i ? 'Edited' : 'Created',
+        })),
+      });
+    }
+    const review = '2ed65eac-577d-48e8-92a1-947e8c85aa31';
+    const intro =
+      '# Review a release\n\nStart with the candidate build and its change log. Confirm that both refer to the same commit.';
+    const checks =
+      '\n\n- Collect the checks that ran against the candidate.\n- Follow the [review checklist](skill:' +
+      review +
+      ').';
+    seed(5, 'release-check', 'Review a customer release before requesting approval.', [
+      intro,
+      intro + checks,
+      intro +
+        checks +
+        '\n- Ask the release owner to confirm the deployment window.\n\n## Handoff\n\nSummarize open risks and name the person responsible for each one.',
+    ]);
+    seed(1, 'meeting-notes', 'Turn rough notes into a concise record.', [
+      '# Summarize the meeting\n\n- Identify the decisions.\n- List each action with its owner and due date.',
+    ]);
+    seed(1, 'writing-style', 'Use when drafting a short update.', [
+      '# Write for a busy reader\n\nLead with the decision. Include the next step and a date.',
+    ]);
+    seed(
+      3,
+      'review-checklist',
+      'Review a change before release.',
+      [
+        '# Review checklist\n\n- Confirm the change has a named reviewer.\n- Check the test results.\n- Verify the rollback procedure.',
+      ],
+      review,
+    );
+    seed(2, 'weekly-report', 'Prepare a team status report.', [
+      '# Weekly report\n\nList what shipped, what is blocked and where a decision is needed.',
+    ]);
+    seed(6, 'incident-handoff', 'Transfer an open incident to the next shift.', [
+      '# Handoff\n\nRecord the impact, last known state and next check-in.',
+    ]);
+    seed(7, 'release-check', 'Prepare the acceptance report.', [
+      '# Acceptance report\n\nCollect sign-off from the acceptance lead.',
+    ]);
+    let who = 0,
+      selected = skills[0],
+      folderId = 5,
+      tab = 'Read',
+      from = 1,
+      to = 2,
+      draft = '',
+      original = '',
+      trash = false;
+    const head = (s) => s.versions.at(-1),
+      deleted = (s) => head(s).text === null;
+    const fields = (t) => {
+      const m = t?.match(/^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n([\s\S]*)$/);
+      return m ? m.slice(1) : ['', '', t || ''];
+    };
+    const title = (s) => fields(s.versions.findLast((v) => v.text !== null).text)[0];
+    const visible = (s) => canRead(s.folder) && deleted(s) === trash;
+    const btn = (action, text, classes = '', attrs = '') =>
+      '<button type="button" class="' +
+      classes +
+      '" data-act="' +
+      action +
+      '" ' +
+      attrs +
+      '>' +
+      text +
+      '</button>';
+    const option = (i, t, v) =>
+      '<option value="' + i + '" ' + (i === v ? 'selected' : '') + '>' + esc(t) + '</option>';
+    function discard() {
+      return draft === original || confirm('Discard unsaved changes?');
+    }
+    function openSkill(s, msg = '') {
+      selected = s;
+      folderId = s?.folder ?? folders.findIndex((f, i) => canRead(i));
+      tab = trash ? 'History' : 'Read';
+      to = s ? s.versions.length - 1 : 0;
+      from = Math.max(0, to - 1);
+      draft = original = s ? head(s).text || '' : '';
+      $('panel').className = 'panel ' + (s ? 'detail' : 'browse');
+      render();
+      $('notice').textContent = msg;
+    }
+    function list() {
+      const q = $('search').value.toLowerCase().trim();
+
+      function branch(i, level) {
+        const children = folders.flatMap((f, j) => (f.parent === i ? [j] : []));
+        if (!canRead(i)) return children.map((j) => branch(j, level)).join('');
+        const nested = children.map((j) => branch(j, level + 1)).join('');
+        const items = skills.filter(
+          (s) =>
+            s.folder === i &&
+            visible(s) &&
+            (title(s) + ' ' + fields(head(s).text)[1] + ' ' + s.id + ' ' + path(i)).toLowerCase().includes(q),
+        );
+        if (!nested && !items.length && (trash || q)) return '';
+        return (
+          '<div class="tree" style="--level:' +
+          level +
+          '"><div class="group">' +
+          icon('folder') +
+          esc(folders[i].name) +
+          '<small>' +
+          (who ? modes[permission(i)] : '') +
+          '</small></div>' +
+          items
+            .map((s) =>
+              btn(
+                'select',
+                icon('file') + esc(title(s)),
+                'item',
+                'data-id="' + s.id + '" aria-current="' + (s === selected) + '"',
+              ),
+            )
+            .join('') +
+          '</div>' +
+          nested
+        );
+      }
+      const empty = trash ? 'No deleted skills' : q ? 'No matches' : 'No folders shared';
+      $('folders').innerHTML = branch(0, 0) || '<p class="sub">' + empty + '</p>';
+    }
+    function preview(t) {
+      const lines = fields(t)[2].split('\n');
+      return (
+        '<div class="prose">' +
+        lines
+          .map((line) => {
+            const tag = /^#+ /.test(line) ? 'h3' : 'p';
+            let content = esc(line.replace(/^(#+ |[-*] )/, '')).replace(
+              /\[([^\]]+)\]\(skill:([\da-f-]{36})\)/g,
+              (_, label, id) => {
+                const found = skills.some((s) => s.id === id && canRead(s.folder) && !deleted(s));
+                return found
+                  ? btn('select', label, 'link', 'data-id="' + id + '"')
+                  : label + ' <small>(unavailable)</small>';
+              },
+            );
+            return (
+              '<' + tag + (/^[-*] /.test(line) ? ' class="bullet"' : '') + '>' + content + '</' + tag + '>'
+            );
+          })
+          .join('') +
+        '</div>'
+      );
+    }
+    function diff(a, b) {
+      if (a === b) return '<p>No changes</p>';
+      const x = a?.split('\n') || [],
+        y = b?.split('\n') || [];
+      if (x.length + y.length > 1000)
+        return (
+          '<h3>Before</h3><pre>' +
+          esc(a || 'Deleted') +
+          '</pre><h3>After</h3><pre>' +
+          esc(b || 'Deleted') +
+          '</pre>'
+        );
+      const l = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+      for (let i = x.length - 1; i >= 0; i--)
+        for (let j = y.length - 1; j >= 0; j--)
+          l[i][j] = x[i] === y[j] ? 1 + l[i + 1][j + 1] : Math.max(l[i + 1][j], l[i][j + 1]);
+      let i = 0,
+        j = 0,
+        out = '';
+      while (i < x.length || j < y.length) {
+        if (i < x.length && j < y.length && x[i] === y[j]) {
+          out += '<div>  ' + esc(x[i++]) + '</div>';
+          j++;
+        } else if (j === y.length || (i < x.length && l[i + 1][j] >= l[i][j + 1]))
+          out += '<div class="minus">− ' + esc(x[i++]) + '</div>';
+        else out += '<div class="plus">+ ' + esc(y[j++]) + '</div>';
+      }
+      return '<pre class="diff">' + out + '</pre>';
+    }
+    function history() {
+      const vs = selected.versions;
+      if (vs.length === 1) return '<p>Created by ' + vs[0].by + ' · v1</p><pre>' + esc(vs[0].text) + '</pre>';
+      const picker = (id, label, v) =>
+        '<label>' +
+        label +
+        ' <select id="' +
+        id +
+        '">' +
+        vs
+          .map((s, i) => option(i, 'v' + (i + 1) + ' · ' + s.action, v))
+          .reverse()
+          .join('') +
+        '</select></label>';
+      return (
+        '<div class="row">' +
+        picker('from', 'From', from) +
+        picker('to', 'To', to) +
+        '</div><p class="meta">v' +
+        (from + 1) +
+        ' by ' +
+        vs[from].by +
+        ' → v' +
+        (to + 1) +
+        ' by ' +
+        vs[to].by +
+        '</p>' +
+        diff(vs[from].text, vs[to].text) +
+        '<div class="row">' +
+        [...new Set([from, to])]
+          .filter((i) => vs[i].text && i !== vs.length - 1)
+          .map((i) => btn('restore', 'Restore v' + (i + 1), '', 'data-index="' + i + '"'))
+          .join('') +
+        '</div>'
+      );
+    }
+    function render() {
+      $('summary').textContent = trash
+        ? 'Deleted skills'
+        : folders.filter((f, i) => canRead(i)).length +
+          ' folders · ' +
+          skills.filter(visible).length +
+          ' skills';
+      $('controls').innerHTML =
+        (!who
+          ? btn('trash', trash ? 'Back to library' : 'Deleted') +
+            btn('access', icon('key') + 'Access') +
+            (!trash ? btn('folder', 'New folder') : '')
+          : '') +
+        (!trash && folders.some((r, i) => canWrite(i))
+          ? btn('new', icon('add') + 'New skill', 'primary')
+          : '');
+      list();
+      const s = selected;
+      const back = btn('back', icon('back') + 'Folders', 'subtle', 'id="back"');
+      if (!s && tab !== 'Edit' && tab !== 'Changes' && tab !== 'Preview') {
+        $('detail').innerHTML =
+          back +
+          '<p class="sub">' +
+          (trash
+            ? 'Select a deleted skill to restore it.'
+            : who
+              ? 'Choose a shared skill.'
+              : 'Choose a skill or create one.') +
+          '</p>';
+        return;
+      }
+      const edit = canWrite(folderId) && !trash;
+      const tabs = trash
+        ? ['History']
+        : [
+            ...(s ? ['Read'] : []),
+            ...(edit ? ['Edit', ...(tab === 'Read' || tab === 'History' ? [] : ['Preview', 'Changes'])] : []),
+            ...(s && !who ? ['History'] : []),
+          ];
+      let html =
+        back +
+        '<div class="between"><div><div class="sub">' +
+        esc(path(folderId)) +
+        ' / ' +
+        (s ? 'v' + s.versions.length : 'New skill') +
+        '</div><h2>' +
+        esc(s ? title(s) : 'New skill') +
+        '</h2></div>' +
+        (s && !trash ? btn('copy', icon('link') + 'Copy link') : '') +
+        '</div>';
+      if (s && !trash) html += '<p class="meta">' + esc(fields(head(s).text)[1]) + '</p>';
+      html +=
+        '<div class="tabs">' +
+        tabs.map((t) => btn('tab', t, '', 'aria-pressed="' + (t === tab) + '"')).join('') +
+        '</div>';
+      if (tab === 'Read')
+        html +=
+          preview(head(s).text) +
+          '<div class="between footline"><small>' +
+          (!who ? audience(folderId) : edit ? 'Can edit' : 'Read only') +
+          '</small>' +
+          (edit ? btn('delete', 'Delete', 'subtle danger') : '') +
+          '</div>';
+      else if (tab === 'History') html += history();
+      else {
+        if (!s)
+          html +=
+            '<label>Folder <select id="folderId">' +
+            tree()
+              .map(({ i }) => (canWrite(i) ? option(i, path(i), folderId) : ''))
+              .join('') +
+            '</select></label>';
+        html +=
+          tab === 'Changes'
+            ? diff(original, draft)
+            : tab === 'Preview'
+              ? preview(draft)
+              : '<label><b>SKILL.md</b><textarea id="editor" spellcheck="false">' +
+                esc(draft) +
+                '</textarea></label>';
+        html +=
+          (!who ? '<p class="sub">' + audience(folderId) + '</p>' : '') +
+          '<p id="error" role="alert"></p><div class="between">' +
+          btn('cancel', 'Cancel') +
+          btn('save', s ? 'Save as v' + (s.versions.length + 1) : 'Create skill', 'primary') +
+          '</div>';
+      }
+      $('detail').innerHTML = html;
+    }
+    function save() {
+      if (!canWrite(folderId) || trash) return;
+      const [name, desc, body] = fields(draft);
+      const fail = (msg) => ($('error').textContent = msg);
+      if (
+        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) ||
+        name.length > 64 ||
+        !desc.trim() ||
+        desc.length > 1024 ||
+        !body.trim()
+      )
+        return fail(
+          'Use name and description in that order, then add instructions. Use lowercase letters, digits and single hyphens for the name.',
+        );
+      if (new TextEncoder().encode(draft).length > 32768) return fail('Keep the document within 32 KiB.');
+      if (skills.some((s) => s !== selected && s.folder === folderId && !deleted(s) && title(s) === name))
+        return fail('This folder already has that name.');
+      if (!selected) {
+        selected = { id: crypto.randomUUID(), folder: folderId, versions: [] };
+        skills.push(selected);
+      }
+      if (!selected.versions.length || draft !== original)
+        selected.versions.push({
+          text: draft,
+          action: original ? 'Edited' : 'Created',
+          by: $('who').selectedOptions[0].text,
+        });
+      $('search').value = '';
+      openSkill(selected, 'Saved v' + selected.versions.length);
+    }
+
+    let pending,
+      person = 1;
+    function permissions() {
+      pending = structuredClone(grants);
+      $('modal').innerHTML =
+        '<h2 id="modalTitle">Folder access</h2>' +
+        '<p>Grants cover all current and future subfolders. The strongest grant applies. Choose None to remove a direct grant and keep inherited access.</p>' +
+        '<label class="row">Client <select id="grantee">' +
+        [1, 2].map((j) => option(j, $('who').options[j].text, person)).join('') +
+        '</select></label>' +
+        '<div id="grants"></div><p id="impact" class="sub" role="status"></p><div class="between dialog-actions">' +
+        btn('close', 'Cancel') +
+        btn('apply', 'Save access', 'primary') +
+        '</div>';
+      showGrants();
+      $('modal').showModal();
+      $('modal').scrollTop = 0;
+    }
+    function showGrants() {
+      $('grants').innerHTML =
+        '<div class="grant-row grant-heading sub"><span>Folder</span><span>Direct grant</span><span>Effective access</span></div>' +
+        tree()
+          .map(
+            ({ i, level }) =>
+              '<div class="grant-row" style="--level:' +
+              level +
+              '"><label class="grant-name" for="g' +
+              i +
+              '">' +
+              icon('folder') +
+              esc(folders[i].name) +
+              '</label>' +
+              '<select id="g' +
+              i +
+              '" data-grant="' +
+              i +
+              '" aria-label="Direct grant for ' +
+              esc(path(i)) +
+              '" aria-describedby="effective' +
+              i +
+              '">' +
+              ['None', 'Read', 'Edit'].map((m, n) => option(n, m, pending[person][i] || 0)).join('') +
+              '</select><span class="effective" id="effective' +
+              i +
+              '"></span></div>',
+          )
+          .join('');
+      previewGrants();
+    }
+    function previewGrants() {
+      for (const { i } of tree()) {
+        const { rank, source } = resolve(i, pending[person]);
+        const old = permission(i, person);
+        const description =
+          rank === 0 ? 'Hidden' : modes[rank] + (source === i ? ' · Direct' : ' via ' + folders[source].name);
+        const result = $('effective' + i);
+        result.textContent = (rank !== old ? modes[old] + ' → ' : '') + description;
+        result.parentElement.classList.toggle('changed', rank !== old);
+      }
+      const changes = [1, 2].flatMap((j) =>
+        folders.flatMap((f, i) => (permission(i, j) !== resolve(i, pending[j]).rank ? [j] : [])),
+      );
+      const broad = [1, 2].filter((j) => pending[j][0] || pending[j][4]).map((j) => (j === 1 ? 'X' : 'Y'));
+      $('impact').textContent =
+        (broad.length
+          ? 'Agent ' + broad.join(' and agent ') + ' can access every current and future customer. '
+          : '') +
+        (changes.length
+          ? 'Effective access changes for ' +
+            [1, 2]
+              .filter((j) => changes.includes(j))
+              .map((j) => {
+                const count = changes.filter((x) => x === j).length;
+                return (
+                  'agent ' + (j === 1 ? 'X' : 'Y') + ' (' + count + (count === 1 ? ' folder)' : ' folders)')
+                );
+              })
+              .join(' and ') +
+            '.'
+          : 'No change to effective access.');
+    }
+    function newFolder() {
+      $('modal').innerHTML =
+        '<h2 id="modalTitle">New folder</h2><label>Parent folder<select id="parent">' +
+        tree()
+          .map(({ i }) => option(i, path(i), folderId))
+          .join('') +
+        '</select></label>' +
+        '<label>Folder name<input id="newName" maxlength="64" required></label>' +
+        '<p class="sub" id="inherit"></p><p role="alert" class="danger" id="folderError"></p><div class="between">' +
+        btn('close', 'Cancel') +
+        btn('addFolder', 'Create folder', 'primary') +
+        '</div>';
+      showAudience();
+      $('modal').showModal();
+      $('newName').focus();
+    }
+    function showAudience() {
+      $('inherit').textContent = 'Inherited access — ' + audience(Number($('parent').value));
+    }
+    $('modal').addEventListener('close', () => $('modal').replaceChildren());
+    document.addEventListener('input', (e) => {
+      if (e.target.id === 'editor') draft = e.target.value;
+      if (e.target.id === 'search') list();
+    });
+    document.addEventListener('change', (e) => {
+      const id = e.target.id,
+        v = Number(e.target.value);
+      if (id === 'grantee') {
+        person = v;
+        showGrants();
+        return;
+      }
+      if (e.target.dataset.grant !== undefined) {
+        const i = e.target.dataset.grant;
+        if (v) pending[person][i] = v;
+        else delete pending[person][i];
+        previewGrants();
+        return;
+      }
+      if (id === 'parent') {
+        showAudience();
+        return;
+      }
+      if (id === 'who') {
+        if (!discard()) {
+          e.target.value = who;
+          return;
+        }
+        who = v;
+        trash = false;
+        $('search').value = '';
+        openSkill(skills.find(visible));
+      } else if (id === 'folderId') {
+        folderId = v;
+        render();
+      } else if (id === 'from' || id === 'to') {
+        if (id === 'from') from = v;
+        else to = v;
+        render();
+        $(id).focus();
+      }
+    });
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const s = selected;
+      switch (b.dataset.act) {
+        case 'back':
+          if (!discard()) return;
+          openSkill(s || skills.find(visible));
+          $('panel').className = 'panel browse';
+          break;
+        case 'select': {
+          const target = skills.find((t) => t.id === b.dataset.id && visible(t));
+          if (target && discard()) {
+            $('search').value = '';
+            openSkill(target);
+          }
+          break;
+        }
+        case 'tab': {
+          const t = b.textContent;
+          if (['Read', 'History'].includes(t)) {
+            if (!discard()) return;
+            draft = original;
+          }
+          tab = t;
+          render();
+          if (tab === 'Edit') $('editor').focus();
+          break;
+        }
+        case 'new':
+          if (discard()) {
+            folderId = canWrite(folderId) ? folderId : folders.findIndex((r, i) => canWrite(i));
+            selected = null;
+            tab = 'Edit';
+            original = draft = doc('new-skill', 'Describe when to use this skill.', '# Instructions\n\n');
+            $('panel').className = 'panel detail';
+            render();
+            $('editor').focus();
+          }
+          break;
+        case 'cancel':
+          if (discard()) openSkill(s || skills.find(visible));
+          break;
+        case 'save':
+          save();
+          break;
+        case 'copy': {
+          const link = '[related instructions](skill:' + s.id + ')';
+          try {
+            await navigator.clipboard.writeText(link);
+            $('notice').textContent = 'Markdown link copied';
+          } catch {
+            prompt('Copy this Markdown link', link);
+          }
+          break;
+        }
+        case 'delete':
+          if (
+            canWrite(folderId) &&
+            confirm('Delete ' + title(s) + ' from ' + path(folderId) + '? Links will stop working.')
+          ) {
+            s.versions.push({ text: null, action: 'Deleted', by: $('who').selectedOptions[0].text });
+            openSkill(skills.find(visible), 'Skill deleted');
+          }
+          break;
+        case 'trash':
+          if (!who && discard()) {
+            trash = !trash;
+            $('search').value = '';
+            openSkill(skills.find(visible));
+          }
+          break;
+        case 'restore': {
+          if (who) return;
+          const i = Number(b.dataset.index),
+            text = s.versions[i].text;
+          if (
+            skills.some(
+              (t) => t !== s && t.folder === folderId && !deleted(t) && title(t) === fields(text)[0],
+            )
+          ) {
+            alert('Rename the conflicting skill first.');
+            return;
+          }
+          $('modal').innerHTML =
+            '<h2 id="modalTitle">Restore v' +
+            (i + 1) +
+            ' of ' +
+            esc(title(s)) +
+            '?</h2>' +
+            '<p>Changes from v' +
+            s.versions.length +
+            ' in ' +
+            esc(path(folderId)) +
+            '</p>' +
+            diff(head(s).text, text) +
+            '<div class="between">' +
+            btn('close', 'Cancel') +
+            btn(
+              'confirmRestore',
+              'Save as v' + (s.versions.length + 1),
+              'primary',
+              'data-index="' + i + '"',
+            ) +
+            '</div>';
+          $('modal').showModal();
+          break;
+        }
+        case 'confirmRestore': {
+          if (who) return;
+          const i = Number(b.dataset.index),
+            text = s.versions[i].text;
+          $('modal').close();
+          if (text) {
+            s.versions.push({ text, by: 'Owner', action: 'Restored v' + (i + 1) });
+            trash = false;
+            $('search').value = '';
+            openSkill(s, 'Restored as v' + s.versions.length);
+          }
+          break;
+        }
+        case 'access':
+          if (!who) permissions();
+          break;
+        case 'close':
+          $('modal').close();
+          break;
+
+        case 'folder':
+          if (!who) newFolder();
+          break;
+        case 'addFolder': {
+          if (who) return;
+          const name = $('newName').value.trim(),
+            parent = Number($('parent').value);
+          if (
+            !name ||
+            name.includes('/') ||
+            folders.some((f) => f.parent === parent && f.name.toLowerCase() === name.toLowerCase())
+          ) {
+            $('folderError').textContent = 'Use a unique folder name without a slash.';
+            return;
+          }
+          folders.push({ name, parent });
+          $('modal').close();
+          $('search').value = '';
+          render();
+          $('notice').textContent = 'Created ' + path(folders.length - 1);
+          break;
+        }
+        case 'apply':
+          if (!who) {
+            for (const j of [1, 2]) grants[j] = pending[j];
+            $('modal').close();
+            render();
+            $('notice').textContent = 'Access saved';
+          }
+          break;
+      }
+    });
+    openSkill(selected);
+  </script>
+</html>
