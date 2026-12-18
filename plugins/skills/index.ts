@@ -111,8 +111,10 @@ export default function setup(ctx: PluginContext) {
         checkAccess();
         const lib = open(storageKey);
         try {
-          const data = lib.transaction(checkAccess, () =>
-            readOnly ? read(lib, id, input, callerKey) : lib.write(callerKey, id, input),
+          const data = lib.transaction(
+            checkAccess,
+            () => (readOnly ? read(lib, id, input, callerKey) : lib.write(callerKey, id, input)),
+            context,
           );
           return { status: id === 'createSkill' ? 201 : 200, data };
         } catch (e) {
@@ -174,7 +176,7 @@ export default function setup(ctx: PluginContext) {
         id: 'skills',
         name: 'Skills',
         icon: 'icon.svg',
-        views: [makeView(open, ctx.capabilities.viewControls === 1)],
+        views: [makeView(open, ctx.capabilities.viewControls === 1, ctx.capabilities.viewSelectors === 1)],
         localOperations,
         authMethods: [
           {

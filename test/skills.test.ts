@@ -20,11 +20,19 @@ const clients = () => [
 const checkAccess = () => {};
 function fixture(t: any, enhanced = true) {
   const dataDir = mkdtempSync(join(tmpdir(), 'instruction-test-'));
+  const roles: { key: string; label: string }[] = [];
+  const membership = new Map<string, string>();
   const launch = () =>
     setup({
       dataDir,
       manifest: { id: 'skills' },
-      capabilities: { localOperations: 1, connectionViews: 1, viewControls: enhanced ? 1 : undefined },
+      capabilities: {
+        clientRoles: enhanced ? 1 : undefined,
+        viewSelectors: enhanced ? 1 : undefined,
+        localOperations: 1,
+        connectionViews: 1,
+        viewControls: enhanced ? 1 : undefined,
+      },
     } as any);
   let plugin = launch();
   const store = new Library(dataDir, binding);
@@ -56,18 +64,25 @@ function fixture(t: any, enhanced = true) {
     return (await impl.run(a, {
       storageKey: key,
       callerKey: actor,
+      callerRoleKey: membership.get(actor),
       signal: AbortSignal.timeout(10000),
       checkAccess,
     })) as any;
   };
   const create = async (folderId: string, name: string, actor = x) =>
     (await call('createSkill', { folderId, markdown: body(name), requestId: requestId() }, actor)).data;
-  const ctx = { binding: { storageKey: binding }, clients, checkAccess, signal: AbortSignal.timeout(30000) };
+  const ctx = {
+    binding: { storageKey: binding },
+    clients: () => clients().map((c) => ({ ...c, roleKey: membership.get(c.key) })),
+    clientRoles: enhanced ? () => roles : undefined,
+    checkAccess,
+    signal: AbortSignal.timeout(30000),
+  };
   const render = async (q: any) => (await plugin.services[0].views[0].render(q, ctx as any)) as any;
   const command = async (key: string, input: any, file?: Uint8Array) =>
     (await plugin.services[0].views[0].commands[key].run(input, { ...ctx, intentId: requestId(), file } as any)) as any;
-  async function review(folder: string, edits: Record<string, number>, role = '') {
-    const screen = await render({ screen: role ? 'members' : 'access', folder, role });
+  async function review(folder: string, edits: Record<string, number>, show = 'both', offset = '0') {
+    const screen = await render({ screen: 'access', folder, show, offset });
     const editor = screen.children.find((c: any) => c.kind === 'form');
     const input = { ...editor.actions[0].args };
     for (const f of editor.fields) input[f.key] = String(edits[f.label] ?? f.value);
@@ -78,6 +93,8 @@ function fixture(t: any, enhanced = true) {
   }
   return {
     review,
+    roles,
+    membership,
     tx,
     store,
     call,
@@ -304,51 +321,118 @@ test('all clients, including future callers, inherit only the shared subtree', a
   assert.equal((await call('getSkill', { id: added.id }, x)).data.mode, 'Edit');
 });
 
-test('roles support multiple members and overlapping grants, removal and stale previews', async (t) => {
-  const { review, command, call, store, restart, render } = fixture(t);
-  const role = async (name: string) =>
-    (await command('role', { name, role: '', folder: 'eng', revision: store.revision })).next.role;
-  const first = await role('Support'),
-    second = await role('Leads');
-  const apply = async (edits: Record<string, number>, role = '') => {
-    const { args } = await review('eng', edits, role);
-    assert.equal((await command('apply', args)).kind, 'saved');
-  };
-  await apply({ 'Client X': 1, 'Client Y': 1 }, first);
-  await apply({ 'Client X': 1 }, second);
-  const grant = await review('eng', { Support: 2, Leads: 2, 'Client X': 1 });
+test('the matrix lists Switchboard roles first and filters before paging, review and save', async (t) => {
+  const { review, command, render, roles, membership } = fixture(t);
+  const fields = (page: any) => page.children.find((c: any) => c.kind === 'form')?.fields ?? [];
+  const names = (page: any) => fields(page).map((f: any) => f.label);
+  const query = { screen: 'access', folder: 'eng' };
+  const empty = await render({ ...query, show: 'roles' });
+  assert.match(JSON.stringify(empty), /No roles include this connection/);
+  assert.ok(!JSON.stringify(await render({})).includes('Manage roles'));
+  roles.push({ key: hash('support'), label: 'Support' }, { key: hash('team'), label: 'Team' });
+  membership.set(x, roles[0].key);
+  const both = await render(query);
+  assert.deepEqual(names(both), ['Support', 'Team', 'All clients', 'Client X', 'Client Y']);
+  const toggle = both.children[0].selector;
+  assert.equal(toggle.selected, 2);
+  assert.deepEqual(
+    toggle.options.map((o: any) => o.label),
+    ['Roles', 'Clients', 'Both'],
+  );
+  assert.deepEqual(names(await render(toggle.options[0].query)), ['Support', 'Team']);
+  assert.deepEqual(names(await render(toggle.options[1].query)), ['All clients', 'Client X', 'Client Y']);
+  assert.match(fields(both)[0].description, /1 client/);
+  assert.match(fields(both)[1].description, /0 clients/);
+  for (let i = 0; i < 29; i++) roles.push({ key: hash(i), label: 'Other ' + i });
+  const first = await render(toggle.options[0].query);
+  assert.equal(names(first).length, 30);
+  const next = first.children.at(-1).actions[0].query;
+  assert.equal(next.show, 'roles');
+  const second = await render(next);
+  assert.deepEqual(names(second), ['Other 28']);
+  assert.equal(second.children[0].selector.options[1].query.offset, undefined);
+  const { args, preview } = await review('eng', { 'Other 28': 2 }, 'roles', '30');
+  assert.match(JSON.stringify(preview), /Role · Other 28/);
+  assert.equal(preview.children[0].actions[0].query.show, 'roles');
+  assert.deepEqual((await command('apply', args)).next, next);
+  assert.equal(fields(await render(next))[0].status, 'Write');
+});
+
+test('roles follow live membership, retain direct grants and reject stale access previews', async (t) => {
+  const { review, command, call, restart, render, membership, roles } = fixture(t);
+  const key = hash('support');
+  roles.push({ key, label: 'Support' });
+  membership.set(x, key);
+  membership.set(y, key);
+  const grant = await review('eng', { Support: 2 }, 'roles');
+  assert.match(JSON.stringify(grant.preview), /Client Y/);
   assert.equal((await command('apply', { ...grant.args, choices: '["3"]' })).kind, 'invalid');
   assert.equal((await command('apply', grant.args)).kind, 'saved');
   restart();
   const input = { folderId: 'eng', markdown: body('a'), requestId: requestId() };
   assert.equal((await call('createSkill', input, y)).status, 201);
-  assert.equal((await call('createSkill', { ...input, markdown: body('b') }, x)).status, 201);
-  const access = await render({ screen: 'access', folder: 'eng' });
+  const access = await render({ screen: 'access', folder: 'eng', show: 'clients' });
   const row = access.children.find((c: any) => c.kind === 'form').fields.find((f: any) => f.label === 'Client X');
-  assert.equal(row.value, '1');
+  assert.equal(row.value, '0');
   assert.equal(row.status, 'Write');
-  const old = await review('eng', { Support: 1 });
-  await apply({ 'Client Y': 0 }, first);
+  assert.match(row.description, /Via Support/);
+  const old = await review('eng', { Support: 1 }, 'roles');
+  membership.delete(y);
+  membership.set(hash('new'), key);
   assert.equal((await call('createSkill', input, y)).status, 403);
   assert.equal((await command('apply', old.args)).kind, 'invalid');
-  for (const role of [first, second]) {
-    assert.equal((await command('remove-role', { folder: 'eng', role, revision: store.revision })).kind, 'saved');
-    assert.equal((await call('createSkill', { ...input, markdown: body('b') }, x)).status, role === first ? 201 : 403);
-  }
-  assert.equal(store.rows('SELECT * FROM members').length, 0);
+  roles[0].label = 'Renamed';
+  assert.equal((await call('createSkill', { ...input, markdown: body('b') }, hash('new'))).status, 201);
+  const direct = await review('eng', { 'Client X': 2 }, 'clients');
+  assert.equal((await command('apply', direct.args)).kind, 'saved');
+  membership.delete(x);
+  assert.equal((await call('createSkill', { ...input, markdown: body('c') }, x)).status, 201);
+  roles[0].key = hash('replacement');
+  membership.set(y, roles[0].key);
+  assert.equal((await call('createSkill', input, y)).status, 403);
+});
+
+test('a change in role membership invalidates an owner move preview', async (t) => {
+  const { render, command, roles, membership } = fixture(t);
+  const key = hash('reviewers');
+  roles.push({ key, label: 'Reviewers' });
+  const preview = await render({ screen: 'move', folder: 'eng', dest: 'customers' });
+  const confirm = preview.children.at(-1);
+  assert.equal(confirm.command, 'move');
+  membership.set(x, key);
+  assert.equal((await command('move', confirm.args)).kind, 'invalid');
+});
+
+test('upgrading converts overlapping legacy grants to individual grants once, without matching names', async (t) => {
+  const { store, call, roles, membership, restart, render } = fixture(t);
+  const revision = store.revision;
+  store.db.exec(`CREATE TABLE roles(id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL);
+    CREATE TABLE members(role TEXT REFERENCES roles(id) ON DELETE CASCADE, client TEXT, PRIMARY KEY(role,client));
+    INSERT INTO roles VALUES('role-one','Team'),('role-two','Reviewers');
+    INSERT INTO grants VALUES('role-one','eng',1),('role-two','eng',2),('role-one','x',1);
+    INSERT INTO members VALUES('role-one','${x}'),('role-two','${x}');`);
+  roles.push({ key: hash('team'), label: 'Team' });
+  membership.set(y, roles[0].key);
+  const input = { folderId: 'eng', markdown: body('new'), requestId: requestId() };
+  assert.equal((await call('createSkill', input, y)).status, 403);
+  assert.equal((await call('createSkill', input, x)).status, 201);
+  assert.notEqual(store.revision, revision);
+  assert.deepEqual(store.rows("SELECT name FROM sqlite_schema WHERE name IN ('roles','members')"), []);
+  assert.deepEqual(store.rows("SELECT * FROM grants WHERE client LIKE 'role-%'"), []);
+  const after = store.revision;
+  restart();
+  await render({});
+  assert.equal(store.revision, after);
+  assert.equal(store.rows("SELECT mode FROM grants WHERE client=? AND folder='x'", x)[0].mode, 2);
 });
 
 test('role-only and all-client audiences prevent moves to differently shared folders', async (t) => {
   const { tx, store, create, call } = fixture(t);
-  let group = '';
-  tx(() => {
-    group = store.saveRole('', 'Group');
-  });
+  const group = 'role:' + hash('group');
   tx(() => {
     store.changeGrant(x, 'eng', 2);
     store.changeGrant(x, 'customers', 2);
     store.changeGrant(group, 'customers', 1);
-    store.member(group, y, true);
   });
   const item = await create('x', 'move');
   const move = () =>
@@ -426,6 +510,8 @@ test('older hosts retain select fields and no file commands', async (t) => {
   const screen = await render({ screen: 'access', folder: 'root' });
   assert.ok(!JSON.stringify(screen).includes('matrix'));
   assert.match(JSON.stringify(screen), /All clients/);
+  assert.match(JSON.stringify(screen), /Update Switchboard to use client roles/);
+  assert.ok(!JSON.stringify(screen).includes('selector'));
   assert.ok(!JSON.stringify(await render({})).includes('toolbar'));
 });
 
