@@ -12,7 +12,7 @@ Each Skills connection stores a library of instructions on this Switchboard inst
 1. Add a **Skills** connection using **Local library**. Give the connection a name, such as **Library**.
 2. Open **Skills** on its connection card and choose **Initialize library**. Only the owner can administer the library through a signed-in web session.
 3. Choose **New folder** to organize skills. Create more folders inside an existing one to build a hierarchy.
-4. Create an API token or MCP authorization per workspace and select this connection.
+4. Create an API token or MCP authorization per workspace and select this connection directly or through a Switchboard client role.
 5. Open a folder and choose **Access**. Set grants, choose **Review changes**, check the affected folders and choose **Save access**.
 
 ## Share a folder
@@ -25,20 +25,27 @@ Each row controls one grant on the open folder. **Effective now** shows the save
 | Role | All current and future members of that role |
 | Client | Just the selected authorization |
 
-**Read** allows discovery and reading live skills. **Write** includes Read, creation, edits and deletion. The API calls this mode `Edit`. A writer can move a skill between writable folders with the same audience and permissions. Only the owner can manage folders, roles, access, history and library copies.
+**Read** allows discovery and reading live skills. **Write** includes Read, creation, edits and deletion. The API calls this mode `Edit`. A writer can move a skill between writable folders with the same audience and permissions. Only the owner can manage folders, access, history and library copies.
 
 **None** removes the direct grant in that row. The strongest remaining grant wins. For example, give **All clients** Read on a common folder and give one role Write on a child. Removing that role grant leaves Read in place. There are no deny rules. To keep a branch private, share only its siblings. Check root access carefully since it covers the entire library.
 
-## Group clients by role
+## Share with a Switchboard client role
 
-1. Choose **Manage roles → New role**. Give the role a name such as **Customer X**.
-2. Select **Member** for each client working on that customer. Choose **Review changes** and **Save access**.
-3. Open the **Customer X** folder, choose **Access** and set the role’s row to **Read** or **Write**. Leave the parent unshared to keep other customers private.
-4. To add another client later, update the role’s members once. The new member inherits every folder shared with that role.
+1. Open **API tokens → Client roles** in Switchboard. Create or edit a role and include this Skills connection. You can set folder access before assigning any clients.
+2. Open the folder in **Skills → Access**. Choose **Roles**, set the role to **Read** or **Write**, then choose **Review changes** and **Save access**.
+3. Select the role when authorizing a client or editing its access in Switchboard. It inherits the role’s folder grants immediately.
 
-A client can belong to several roles. Deleting a role removes all its grants and memberships. Direct grants and other roles remain. For more than 30 rows, save each page before continuing.
+**Both** is the default and shows roles first, followed by **All clients** and individual clients. **Roles** shows only roles that include this connection. **Clients** shows **All clients** and individual clients. Filtering only changes which rows you see. Save edits before switching filters or moving to the next page of 30 rows.
 
-The short identifier beside each client distinguishes authorizations with similar names. Refreshing OAuth tokens retains membership. A replacement token or a client that lost and regained this connection needs new individual grants and memberships. **All clients** still applies. Revoke a token to cut off its access immediately. Clients may retain text they already received.
+Changing a client’s role replaces its inherited role grants. Individual grants remain while the client keeps access to this connection. The short identifier distinguishes clients with similar names. Refreshing OAuth tokens keeps individual grants. Replacing a token or removing and restoring its connection requires new individual grants. Revoke a token to cut off its access immediately. Clients may retain text they already received.
+
+Renaming a role preserves its grants. Removing this connection from the role and adding it back restores the role’s grants. A new role with the same name as a deleted role starts without those grants.
+
+### Upgrading from library roles
+
+When you first open an existing library after upgrading, Skills converts each old role’s grants into individual grants for its members, keeping the strongest permission per folder. It then removes the library’s role definitions and memberships. It never matches roles by name. To manage these permissions centrally, set up the Switchboard role and its folder grants, then review **Clients** and remove redundant individual grants. Otherwise those individual grants continue to apply when a client changes roles.
+
+If you only see client rows and an upgrade notice, update Switchboard to a version that exposes client roles to plugins.
 
 ## Download or upload a library copy
 

@@ -14,7 +14,7 @@ import type {
 import { Problem, links, missing, parseDocument } from './document.ts';
 import { Library, hash, owner, everyone, type Summary, type Snapshot, type Args } from './store.ts';
 
-import { keys, matrix, matrixArgs, permissions, proposed, selection } from './access.ts';
+import { filters, keys, matrix, matrixArgs, permissions, proposed, selection } from './access.ts';
 import { download, upload } from './copy.ts';
 
 function schema(names: string, required = true): ViewSchema {
@@ -65,18 +65,15 @@ function page(q: Args, rows: ViewCollection['rows'], search = false): ViewCollec
   };
 }
 const clip = (s: string) => (s.length > 190 ? '…' + s.slice(-185) : s);
-// One synchronous render can preview hundreds of affected descendants.
-const clientLists = new WeakMap<ViewContext, ReturnType<NonNullable<ViewContext['clients']>>>();
-function clients(ctx: ViewContext) {
-  if (!clientLists.has(ctx)) clientLists.set(ctx, ctx.clients!());
-  return clientLists.get(ctx)!;
+function principals(lib: Library) {
+  return [...[...lib.roles].map(([key, name]) => ({ key, label: 'Role · ' + name })), ...lib.clients];
 }
 const pathRows = (lib: Library) =>
   [...lib.folders.values()]
     .map((f) => ({ id: f.id, title: clip(lib.path(f.id)) }))
     .sort((a, b) => a.title.localeCompare(b.title));
-function audience(lib: Library, ctx: ViewContext, id: string) {
-  const labels = clients(ctx)
+function audience(lib: Library, id: string) {
+  const labels = principals(lib)
     .map((c) => ({ ...c, mode: lib.access(c.key, id).mode }))
     .filter((c) => c.mode);
   const shared = lib.access(everyone, id).mode;
@@ -84,13 +81,12 @@ function audience(lib: Library, ctx: ViewContext, id: string) {
   for (const c of labels) if (c.mode > shared) lines.push(c.label + ' · ' + permissions[c.mode]);
   return lines.length ? lines.join('\n') : 'Owner only';
 }
-function preview(lib: Library, ctx: ViewContext, folder: string, change: () => void) {
+function preview(lib: Library, folder: string, change: () => void) {
   const rows = pathRows(lib).filter((r) => lib.chain(r.id).some((f) => f.id === folder));
-  const principals = [{ key: everyone, label: 'All clients' }, ...clients(ctx)];
-  const modes = (id: string) => principals.map((c) => lib.access(c.key, id).mode);
+  const subjects = [{ key: everyone, label: 'All clients' }, ...principals(lib)];
+  const modes = (id: string) => subjects.map((c) => lib.access(c.key, id).mode);
   const before = rows.map((r) => modes(r.id));
   const savedFolders = new Map(lib.folders),
-    savedRoles = structuredClone(lib.roles),
     savedGrants = structuredClone(lib.grants);
   try {
     change();
@@ -101,7 +97,7 @@ function preview(lib: Library, ctx: ViewContext, folder: string, change: () => v
       if (after.every((mode, j) => mode === before[i][j])) continue;
       affected++;
       if (items.length >= 50) continue;
-      const changes = principals.flatMap((c, j) => {
+      const changes = subjects.flatMap((c, j) => {
         if (after[j] === before[i][j]) return [];
         if (j && after[j] === after[0] && before[i][j] === before[i][0]) return [];
         return [c.label + ' · ' + permissions[before[i][j]] + ' → ' + permissions[after[j]]];
@@ -120,11 +116,10 @@ function preview(lib: Library, ctx: ViewContext, folder: string, change: () => v
   } finally {
     lib.folders = savedFolders;
     lib.grants = savedGrants;
-    lib.roles = savedRoles;
   }
 }
 
-function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): ViewScreen {
+function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean, selectors: boolean): ViewScreen {
   const bar = (
     title: string | undefined,
     description: string | undefined,
@@ -148,7 +143,6 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
   const home = go('Back to folder', { folder });
   const here = text(lib.path(folder));
   const access = go('Access', { screen: 'access', folder });
-  const roles = go('Manage roles', { screen: 'roles', folder });
   if (screen === 'transfer' && enhanced) {
     return stack(
       home,
@@ -160,87 +154,53 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
       notice(
         'Uploading adds a new folder under the library root. Its contents inherit root access. Existing skills stay unchanged.',
       ),
-      text('Root access\n' + audience(lib, ctx, 'root')),
+      text('Root access\n' + audience(lib, 'root')),
     );
   }
-  if (screen === 'roles') {
-    const list = clients(ctx);
-    const rows = [...lib.roles].map(([key, r]) => ({
-      id: key,
-      title: r.name,
-      ...(enhanced ? { icon: 'group' as const } : {}),
-      description:
-        list
-          .filter((c) => r.members.has(c.key))
-          .map((c) => c.label)
-          .join(', ') || 'No members',
-      status: (lib.grants.get(key)?.size ?? 0) + (lib.grants.get(key)?.size === 1 ? ' folder grant' : ' folder grants'),
-      query: { screen: 'members', folder, role: key },
-    }));
-    return stack(
-      bar(
-        'Roles',
-        'A client can belong to several roles. Membership applies across this library.',
-        [go('New role', { screen: 'role', folder }), access, home],
-        true,
-      ),
-      { ...page(q, rows), empty: 'Create a role to give several clients the same access.' },
-    );
-  }
-  const role = q.role || '';
-  if (screen === 'role') {
-    const group = role ? (lib.roles.get(role) ?? missing()) : undefined;
-    return stack(
-      roles,
-      form(
-        group ? 'Rename role' : 'New role',
-        [field('name', 'Role name', group?.name)],
-        submit(group ? 'Rename role' : 'Create role', 'role', { folder, role, revision }, ['name']),
-      ),
-    );
-  }
-  if (screen === 'access' || screen === 'members' || screen === 'review') {
-    const group = role ? (lib.roles.get(role) ?? missing()) : undefined;
-    const base = { screen: role ? 'members' : 'access', folder, role };
+  if (screen === 'access' || screen === 'review') {
+    const show = q.show ?? 'both';
+    const base = { screen: 'access', folder, show };
     const offset = q.offset || '0';
     if (screen === 'review') {
-      const proposedChange = proposed(lib, ctx, q);
-      const effect = preview(lib, ctx, role ? 'root' : folder, () => proposedChange.apply(true));
+      const proposedChange = proposed(lib, q);
+      const effect = preview(lib, folder, () => proposedChange.apply(true));
       return stack(
-        bar(group ? 'Role · ' + group.name : clip(lib.path(folder)), 'Proposed changes', [
-          go('Back to access', { ...base, offset }),
-        ]),
+        bar(clip(lib.path(folder)), 'Proposed changes', [go('Back to access', { ...base, offset })]),
         text(proposedChange.summary),
         bar('Effective access changes', undefined, []),
         effect,
         bar(undefined, undefined, [submit('Save access', 'apply', proposedChange.input)], true),
       );
     }
-    const { form: editor, rows, previous, next } = matrix(lib, ctx, folder, role, offset, enhanced);
-    const header = group
-      ? bar(group.name, 'Membership affects every folder shared with this role.', [
-          roles,
-          access,
-          go('Rename role', { screen: 'role', folder, role }),
-          submit('Delete role', 'remove-role', { folder, role, revision }),
-        ])
-      : bar(
-          clip(lib.path(folder)),
-          'Grants cover this folder and all subfolders. The strongest grant wins. None removes only this row’s direct grant.',
-          [home, roles],
-        );
+    const { form: editor, rows, previous, next } = matrix(lib, folder, show, offset, enhanced);
+    const header = bar(
+      clip(lib.path(folder)),
+      'Grants cover this folder and all subfolders. The strongest grant wins. None removes only this row’s direct grant.',
+      [home],
+    );
     const parts: ViewScreen[] = [header];
-    if (group) {
-      const grants = [...(lib.grants.get(role) ?? [])].map(([id, mode]) => lib.path(id) + ' · ' + permissions[mode]);
-      parts.push(
-        text(
-          grants.length
-            ? 'Shared folders\n' + grants.join('\n')
-            : 'No folders shared yet. Assign this role in folder access.',
-        ),
-      );
+    if (ctx.clientRoles) {
+      const options = filters.map((value) => ({
+        label: value[0].toUpperCase() + value.slice(1),
+        query: { ...base, show: value },
+      }));
+      if (selectors && header.kind === 'toolbar') {
+        header.selector = { label: 'Show', selected: filters.indexOf(show), options };
+      } else {
+        parts.push(
+          bar(
+            'Showing ' + show,
+            undefined,
+            options.map((o) => go(o.label, o.query)),
+          ),
+        );
+      }
+    } else {
+      parts.push(notice('Update Switchboard to use client roles. Individual grants are still available.'));
     }
-    parts.push(rows.length ? editor : text('Authorize an API token or MCP client for this connection to add members.'));
+    parts.push(
+      rows.length ? editor : text('No roles include this connection. Add it to a role in API tokens → Client roles.'),
+    );
     if (previous || next)
       parts.push(
         bar(undefined, undefined, [
@@ -251,10 +211,7 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
     return stack(...parts);
   }
   if (screen === 'folder') {
-    const parts: ViewScreen[] = [
-      bar(clip(lib.path(folder)), undefined, [home, access]),
-      text(audience(lib, ctx, folder)),
-    ];
+    const parts: ViewScreen[] = [bar(clip(lib.path(folder)), undefined, [home, access]), text(audience(lib, folder))];
     if (current.parent)
       parts.push(
         form(
@@ -282,7 +239,7 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
     return stack(
       home,
       here,
-      text(audience(lib, ctx, folder)),
+      text(audience(lib, folder)),
       form(
         'New folder',
         [field('name', 'Folder name')],
@@ -307,8 +264,8 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
     lib.chain(dest);
     const item = id ? lib.head(id) : undefined;
     const effect = item
-      ? text('Before\n' + audience(lib, ctx, source) + '\nAfter\n' + audience(lib, ctx, dest))
-      : preview(lib, ctx, source, () => lib.folders.set(source, { ...current, parent: dest }));
+      ? text('Before\n' + audience(lib, source) + '\nAfter\n' + audience(lib, dest))
+      : preview(lib, source, () => lib.folders.set(source, { ...current, parent: dest }));
     return stack(
       home,
       notice('Move ' + (item?.name ?? lib.path(source)) + ' to ' + lib.path(dest) + '? Direct grants follow folders.'),
@@ -336,7 +293,7 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
       'SELECT id,version,path,actor,time,action,message FROM versions WHERE id=? ORDER BY version DESC',
       id,
     );
-    const labels = new Map(clients(ctx).map((c) => [c.key, c.label]));
+    const labels = new Map(lib.clients.map((c) => [c.key, c.label]));
     const vs = records.map((v) => ({
       id: String(v.version),
       title: 'v' + v.version + ' · ' + v.action,
@@ -368,7 +325,7 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
         );
       else
         parts.push(
-          text('Restore in ' + lib.path(s.folderId) + '\n' + audience(lib, ctx, s.folderId)),
+          text('Restore in ' + lib.path(s.folderId) + '\n' + audience(lib, s.folderId)),
           form(
             'Restore as v' + (s.version + 1),
             [field('name', 'Name', parseDocument(past.markdown).name)],
@@ -406,7 +363,7 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
       field('message', 'Change note', '', 200),
     ];
     const parts: ViewScreen[] = [
-      bar(clip(lib.path(f) + (s ? ' · v' + s.version : '')), audience(lib, ctx, f), [
+      bar(clip(lib.path(f) + (s ? ' · v' + s.version : '')), audience(lib, f), [
         go('Back to folder', { folder: f }),
         go('Access', { screen: 'access', folder: f }),
         go(raw ? 'Edit fields' : 'Edit SKILL.md', {
@@ -487,12 +444,15 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
       query: { id: s.id },
     }));
   const shared = lib.access(everyone, folder).mode;
-  const count = clients(ctx).filter((c) => lib.access(c.key, folder).mode > shared).length;
+  const roleCount = [...lib.roles.keys()].filter((key) => lib.access(key, folder).mode > shared).length;
+  const count = lib.clients.filter((c) => lib.access(c.key, folder).mode > shared).length;
   const scope = shared
     ? 'All clients · ' + permissions[shared] + (count ? ' · ' + count + (count === 1 ? ' writer' : ' writers') : '')
     : count
       ? count + ' authorized ' + (count === 1 ? 'client' : 'clients')
-      : 'Owner only';
+      : roleCount
+        ? roleCount + (roleCount === 1 ? ' authorized role' : ' authorized roles')
+        : 'Owner only';
   return stack(
     bar(
       clip(lib.path(folder)),
@@ -508,7 +468,6 @@ function render(lib: Library, ctx: ViewContext, q: Args, enhanced: boolean): Vie
     ),
     { ...page(q, [...folders, ...rows], true), empty: 'This folder is empty. Add a skill or a folder to get started.' },
     bar('Library tools', undefined, [
-      roles,
       go('Deleted', { screen: 'deleted' }),
       ...(enhanced ? [go('Import & export', { screen: 'transfer', folder })] : []),
     ]),
@@ -525,7 +484,6 @@ const messages: Record<string, string> = {
   copy_depth: 'Imports support up to 256 folder levels.',
   copy_size: 'This library exceeds the 16 MiB file limit.',
   no_changes: 'Change at least one selection to review access.',
-  invalid_role: 'Choose a unique role name of up to 64 characters. All clients is reserved.',
   invalid_document:
     'Use name and description in the front matter and include Markdown instructions. Names use lowercase letters, digits and single hyphens.',
   document_too_large: 'Keep SKILL.md within 32 KiB.',
@@ -539,7 +497,11 @@ const messages: Record<string, string> = {
   confirmation: 'Type PURGE to permanently delete the library.',
 };
 
-export function makeView(open: (key: string) => Library, enhanced: boolean): ConnectionViewDefinition {
+export function makeView(
+  open: (key: string) => Library,
+  enhanced: boolean,
+  selectors: boolean,
+): ConnectionViewDefinition {
   type Context = ViewContext & { intentId: string; file?: Uint8Array };
   const saved = (next: ViewValues = {}): ViewOutcome => ({ kind: 'saved', next });
   function command(
@@ -554,11 +516,15 @@ export function makeView(open: (key: string) => Library, enhanced: boolean): Con
         ctx.checkAccess();
         const lib = open(ctx.binding.storageKey);
         try {
-          return lib.transaction(ctx.checkAccess, () => {
-            if ((a.tree ?? a.revision) !== undefined && (a.tree ?? a.revision) !== lib.revision)
-              throw new Problem(409, 'changed');
-            return fn(lib, a, ctx);
-          });
+          return lib.transaction(
+            ctx.checkAccess,
+            () => {
+              if ((a.tree ?? a.revision) !== undefined && (a.tree ?? a.revision) !== lib.revision)
+                throw new Problem(409, 'changed');
+              return fn(lib, a, ctx);
+            },
+            ctx,
+          );
         } catch (e) {
           if (!(e instanceof Problem)) throw e;
           if (e.message === 'version_conflict' && a.markdown && a.id && e.version) {
@@ -611,8 +577,8 @@ export function makeView(open: (key: string) => Library, enhanced: boolean): Con
     });
     return saved({ id: result.id });
   }
-  const review = command(matrixArgs + ' ' + keys.join(' '), (lib, a, ctx) => {
-    const { input } = selection(lib, ctx, a, a);
+  const review = command(matrixArgs + ' ' + keys.join(' '), (lib, a) => {
+    const { input } = selection(lib, a, a);
     return { kind: enhanced ? 'review' : 'saved', next: { screen: 'review', ...input } };
   });
   review.inputSchema.required = matrixArgs.split(' ');
@@ -633,12 +599,12 @@ export function makeView(open: (key: string) => Library, enhanced: boolean): Con
     id: 'library',
     title: 'Skills',
     version: 1,
-    querySchema: schema('id folder role screen offset search from to dest choices stamp revision editor', false),
+    querySchema: schema('id folder show screen offset search from to dest choices stamp revision editor', false),
     async render(q, ctx) {
       ctx.checkAccess();
       const lib = open(ctx.binding.storageKey);
       try {
-        return lib.transaction(ctx.checkAccess, () => render(lib, ctx, q, enhanced));
+        return lib.transaction(ctx.checkAccess, () => render(lib, ctx, q, enhanced, selectors), ctx);
       } catch (e) {
         if (e instanceof Problem) return stack(notice('This item is no longer available.'), back);
         throw e;
@@ -672,25 +638,11 @@ export function makeView(open: (key: string) => Library, enhanced: boolean): Con
       review,
       apply: command(
         matrixArgs + ' choices',
-        (lib, a, ctx) => {
-          proposed(lib, ctx, a).apply(false);
-          return saved({ screen: a.role ? 'members' : 'access', folder: a.folder, role: a.role, offset: a.offset });
+        (lib, a) => {
+          proposed(lib, a).apply(false);
+          return saved({ screen: 'access', folder: a.folder, show: a.show, offset: a.offset });
         },
         'Apply these permissions to all affected folders?',
-      ),
-      role: command('folder role name revision', (lib, a) => {
-        lib.chain(a.folder);
-        const role = lib.saveRole(a.role, a.name);
-        return saved({ screen: 'members', folder: a.folder, role });
-      }),
-      'remove-role': command(
-        'folder role revision',
-        (lib, a) => {
-          lib.chain(a.folder);
-          lib.removeRole(a.role);
-          return saved({ screen: 'roles', folder: a.folder });
-        },
-        'Delete this role and all its folder grants?',
       ),
       move: command(
         'folder id version dest revision',
@@ -752,9 +704,7 @@ export function makeView(open: (key: string) => Library, enhanced: boolean): Con
           if (a.phrase !== 'PURGE') throw new Problem(422, 'confirmation');
           if (a.stamp !== purgeStamp(lib)) throw new Problem(409, 'changed');
           lib.touchPolicy();
-          lib.db.exec(
-            'DELETE FROM receipts;DELETE FROM skills;DELETE FROM changes;DELETE FROM roles;DELETE FROM folders;',
-          );
+          lib.db.exec('DELETE FROM receipts;DELETE FROM skills;DELETE FROM changes;DELETE FROM folders;');
           return saved();
         },
         'Permanently delete all folders, skills, history and permissions?',

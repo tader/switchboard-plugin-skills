@@ -1,3 +1,4 @@
+import type { LocalClient, LocalOperationContext, ViewContext } from './types/api.d.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, chmodSync } from 'node:fs';
@@ -30,12 +31,14 @@ export const modes = ['Hidden', 'Read', 'Edit'];
 export const owner = 'owner';
 // Caller keys are opaque SHA-256 digests. Reserved subjects cannot collide with them.
 export const everyone = 'everyone';
-export type Role = { name: string; members: Set<string> };
+const roleSubject = (key: string) => 'role:' + key;
 
 export class Library {
   db: DatabaseSync;
   folders = new Map<string, Folder>();
-  roles = new Map<string, Role>();
+  clients: LocalClient[] = [];
+  roles = new Map<string, string>();
+  private membership = new Map<string, string>();
   grants = new Map<string, Map<string, number>>();
   constructor(dir: string, binding: string) {
     if (!/^[0-9a-f]{64}$/.test(binding)) throw Error('Invalid binding');
@@ -47,8 +50,6 @@ export class Library {
    CREATE TABLE IF NOT EXISTS policy(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision TEXT NOT NULL);
    INSERT OR IGNORE INTO policy VALUES(1,hex(randomblob(16)));
    CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, parent TEXT REFERENCES folders(id),name TEXT NOT NULL, UNIQUE(parent,name COLLATE NOCASE));
-   CREATE TABLE IF NOT EXISTS roles(id TEXT PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL);
-   CREATE TABLE IF NOT EXISTS members(role TEXT REFERENCES roles(id) ON DELETE CASCADE, client TEXT, PRIMARY KEY(role,client));
    CREATE TABLE IF NOT EXISTS grants(client TEXT,folder TEXT REFERENCES folders(id) ON DELETE CASCADE,mode INTEGER NOT NULL CHECK(mode IN(1,2)),PRIMARY KEY(client,folder));
    CREATE TABLE IF NOT EXISTS changes(client TEXT,folder TEXT,previous INTEGER,mode INTEGER,time INTEGER);
    CREATE TABLE IF NOT EXISTS skills(id TEXT PRIMARY KEY, folderId TEXT NOT NULL REFERENCES folders(id),version INTEGER NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,updatedAt INTEGER,deleted INTEGER NOT NULL);
@@ -56,21 +57,49 @@ export class Library {
    CREATE TABLE IF NOT EXISTS versions(id TEXT REFERENCES skills(id) ON DELETE CASCADE,version INTEGER,folderId TEXT,path TEXT,markdown TEXT,actor TEXT,action TEXT,message TEXT,time INTEGER,PRIMARY KEY(id,version));
    CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,key TEXT,digest TEXT,source TEXT,result TEXT,expires INTEGER,PRIMARY KEY(actor,op,key));
    CREATE INDEX IF NOT EXISTS receipts_expiry ON receipts(expires);`);
+    // Preserve each former member's strongest direct grant, never match roles by name.
+    if (this.rows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='roles'").length) {
+      try {
+        this.db.exec(`BEGIN IMMEDIATE;
+          INSERT INTO grants(client,folder,mode)
+            SELECT m.client,g.folder,MAX(g.mode) FROM members m JOIN grants g ON g.client=m.role
+            GROUP BY m.client,g.folder
+            ON CONFLICT(client,folder) DO UPDATE SET mode=MAX(grants.mode,excluded.mode);
+          DELETE FROM grants WHERE client IN (SELECT id FROM roles);
+          DROP TABLE members;
+          DROP TABLE roles;
+          UPDATE policy SET revision=hex(randomblob(16));
+          COMMIT;`);
+      } catch (error) {
+        this.db.close();
+        throw error;
+      }
+    }
   }
   rows<T = Args>(sql: string, ...args: (string | number | null)[]) {
     return this.db.prepare(sql).all(...args) as T[];
   }
-  transaction<T>(check: () => void, fn: () => T): T {
+  transaction<T>(check: () => void, fn: () => T, ctx?: ViewContext | LocalOperationContext): T {
     check();
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.folders = new Map(
         this.rows<Folder>('SELECT * FROM folders ORDER BY name COLLATE NOCASE,id').map((f) => [f.id, f]),
       );
+      this.membership.clear();
       this.roles.clear();
-      for (const r of this.rows('SELECT * FROM roles ORDER BY name COLLATE NOCASE'))
-        this.roles.set(r.id, { name: r.name, members: new Set() });
-      for (const m of this.rows('SELECT * FROM members')) this.roles.get(m.role)!.members.add(m.client);
+      this.clients = [];
+      if (ctx && 'callerKey' in ctx) {
+        if (ctx.callerRoleKey) this.membership.set(ctx.callerKey, roleSubject(ctx.callerRoleKey));
+      } else if (ctx) {
+        for (const role of ctx.clientRoles?.() ?? []) this.roles.set(roleSubject(role.key), role.label);
+        this.clients = ctx.clients!().map((client) => {
+          if (!client.roleKey) return client;
+          const roleKey = roleSubject(client.roleKey);
+          this.membership.set(client.key, roleKey);
+          return { ...client, roleKey };
+        });
+      }
       this.grants.clear();
       for (const g of this.rows('SELECT * FROM grants ORDER BY client,folder')) {
         if (!this.grants.has(g.client)) this.grants.set(g.client, new Map());
@@ -86,7 +115,9 @@ export class Library {
     }
   }
   get revision() {
-    return this.rows<{ revision: string }>('SELECT revision FROM policy')[0].revision;
+    // Owner previews depend on live role assignments as well as local folder grants.
+    const revision = this.rows<{ revision: string }>('SELECT revision FROM policy')[0].revision;
+    return hash([revision, [...this.roles], [...this.membership]]);
   }
   // An old preview must stay stale even if grants are changed and then changed back.
   touchPolicy() {
@@ -109,53 +140,23 @@ export class Library {
   }
   subjects(actor: string) {
     if (actor === everyone) return [everyone];
-    return [everyone, ...[...this.roles].filter(([, role]) => role.members.has(actor)).map(([id]) => id), actor];
+    const role = this.membership.get(actor);
+    return role ? [everyone, role, actor] : [everyone, actor];
   }
-  access(actor: string, id: string) {
+  access(actor: string, id: string, subjects = this.subjects(actor)) {
     let mode = actor === owner ? 2 : 0,
       source = '';
-    const subjects = this.subjects(actor);
     for (const f of this.chain(id)) {
       for (const subject of subjects) {
         const direct = this.grants.get(subject)?.get(f.id) ?? 0;
         if (direct > mode) {
           mode = direct;
-          const via = subject === everyone ? 'All clients' : this.roles.get(subject)?.name;
+          const via = subject === everyone ? 'All clients' : this.roles.get(subject);
           source = via ? via + ' · ' + f.name : f.name;
         }
       }
     }
     return { mode, source };
-  }
-  saveRole(id: string, name: string) {
-    if (id && !this.roles.has(id)) missing();
-    name = name.trim();
-    if (
-      !name ||
-      name.toLowerCase() === 'all clients' ||
-      name.length > 64 ||
-      !name.isWellFormed() ||
-      /[\x00-\x1f]/.test(name) ||
-      this.rows('SELECT 1 FROM roles WHERE name=? COLLATE NOCASE AND id<>?', name, id).length
-    )
-      throw new Problem(422, 'invalid_role');
-    const key = id || 'role-' + randomUUID();
-    this.db.prepare('INSERT INTO roles VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name').run(key, name);
-    this.touchPolicy();
-    return key;
-  }
-  removeRole(id: string) {
-    if (!this.roles.has(id)) missing();
-    this.db.prepare('DELETE FROM grants WHERE client=?').run(id);
-    this.db.prepare('DELETE FROM roles WHERE id=?').run(id);
-    this.touchPolicy();
-  }
-  member(role: string, client: string, add: boolean) {
-    if (!this.roles.has(role)) missing();
-    this.db
-      .prepare(add ? 'INSERT OR IGNORE INTO members VALUES(?,?)' : 'DELETE FROM members WHERE role=? AND client=?')
-      .run(role, client);
-    this.touchPolicy();
   }
   require(actor: string, id: string, edit = false) {
     const { mode } = this.access(actor, id);
@@ -174,12 +175,10 @@ export class Library {
       .join(' / ');
   }
   audience(id: string) {
-    // Include the default for future callers and actual members, even those without direct grants.
-    const callers = new Set([everyone, ...[...this.grants.keys()].filter((k) => !this.roles.has(k))]);
-    for (const role of this.roles.values()) for (const key of role.members) callers.add(key);
-    return [...callers]
+    // Compare each grant independently. A move must be safe even for future role members.
+    return [...new Set([everyone, ...this.grants.keys()])]
       .sort()
-      .map((client) => [client, this.access(client, id).mode])
+      .map((key) => [key, this.access(key, id, [everyone, key]).mode])
       .filter(([, mode]) => mode);
   }
   changeGrant(client: string, id: string, mode: number) {
