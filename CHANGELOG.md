@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/tader/switchboard-plugin-skills/compare/v1.1.0...v1.2.0) (2026-12-18)
+
+
+### Features
+
+* use Switchboard client roles for folder grants ([#5](https://github.com/tader/switchboard-plugin-skills/issues/5)) ([006c12d](https://github.com/tader/switchboard-plugin-skills/commit/006c12d9b4b3596d57db548907b3f51fa2ab155a))
+
 ## [1.1.0](https://github.com/tader/switchboard-plugin-skills/compare/v1.0.0...v1.1.0) (2026-12-18)
 
 
