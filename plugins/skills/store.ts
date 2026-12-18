@@ -28,10 +28,14 @@ export type Snapshot = {
 export type Args = Record<string, any>;
 export const modes = ['Hidden', 'Read', 'Edit'];
 export const owner = 'owner';
+// Caller keys are opaque SHA-256 digests. Reserved subjects cannot collide with them.
+export const everyone = 'everyone';
+export type Role = { name: string; members: Set<string> };
 
 export class Library {
   db: DatabaseSync;
   folders = new Map<string, Folder>();
+  roles = new Map<string, Role>();
   grants = new Map<string, Map<string, number>>();
   constructor(dir: string, binding: string) {
     if (!/^[0-9a-f]{64}$/.test(binding)) throw Error('Invalid binding');
@@ -43,12 +47,15 @@ export class Library {
    CREATE TABLE IF NOT EXISTS policy(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision TEXT NOT NULL);
    INSERT OR IGNORE INTO policy VALUES(1,hex(randomblob(16)));
    CREATE TABLE IF NOT EXISTS folders(id TEXT PRIMARY KEY, parent TEXT REFERENCES folders(id),name TEXT NOT NULL, UNIQUE(parent,name COLLATE NOCASE));
+   CREATE TABLE IF NOT EXISTS roles(id TEXT PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE NOT NULL);
+   CREATE TABLE IF NOT EXISTS members(role TEXT REFERENCES roles(id) ON DELETE CASCADE, client TEXT, PRIMARY KEY(role,client));
    CREATE TABLE IF NOT EXISTS grants(client TEXT,folder TEXT REFERENCES folders(id) ON DELETE CASCADE,mode INTEGER NOT NULL CHECK(mode IN(1,2)),PRIMARY KEY(client,folder));
    CREATE TABLE IF NOT EXISTS changes(client TEXT,folder TEXT,previous INTEGER,mode INTEGER,time INTEGER);
    CREATE TABLE IF NOT EXISTS skills(id TEXT PRIMARY KEY, folderId TEXT NOT NULL REFERENCES folders(id),version INTEGER NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,updatedAt INTEGER,deleted INTEGER NOT NULL);
    CREATE UNIQUE INDEX IF NOT EXISTS live_names ON skills(folderId,name) WHERE deleted=0;
    CREATE TABLE IF NOT EXISTS versions(id TEXT REFERENCES skills(id) ON DELETE CASCADE,version INTEGER,folderId TEXT,path TEXT,markdown TEXT,actor TEXT,action TEXT,message TEXT,time INTEGER,PRIMARY KEY(id,version));
-   CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,key TEXT,digest TEXT,source TEXT,result TEXT,expires INTEGER,PRIMARY KEY(actor,op,key));`);
+   CREATE TABLE IF NOT EXISTS receipts(actor TEXT,op TEXT,key TEXT,digest TEXT,source TEXT,result TEXT,expires INTEGER,PRIMARY KEY(actor,op,key));
+   CREATE INDEX IF NOT EXISTS receipts_expiry ON receipts(expires);`);
   }
   rows<T = Args>(sql: string, ...args: (string | number | null)[]) {
     return this.db.prepare(sql).all(...args) as T[];
@@ -60,6 +67,10 @@ export class Library {
       this.folders = new Map(
         this.rows<Folder>('SELECT * FROM folders ORDER BY name COLLATE NOCASE,id').map((f) => [f.id, f]),
       );
+      this.roles.clear();
+      for (const r of this.rows('SELECT * FROM roles ORDER BY name COLLATE NOCASE'))
+        this.roles.set(r.id, { name: r.name, members: new Set() });
+      for (const m of this.rows('SELECT * FROM members')) this.roles.get(m.role)!.members.add(m.client);
       this.grants.clear();
       for (const g of this.rows('SELECT * FROM grants ORDER BY client,folder')) {
         if (!this.grants.has(g.client)) this.grants.set(g.client, new Map());
@@ -89,23 +100,62 @@ export class Library {
       const f: Folder = this.folders.get(current) ?? missing();
       if (seen.has(f.id)) missing();
       seen.add(f.id);
-      path.unshift(f);
+      path.push(f);
       current = f.parent;
     }
+    path.reverse();
     if (path[0]?.id !== 'root') missing();
     return path;
+  }
+  subjects(actor: string) {
+    if (actor === everyone) return [everyone];
+    return [everyone, ...[...this.roles].filter(([, role]) => role.members.has(actor)).map(([id]) => id), actor];
   }
   access(actor: string, id: string) {
     let mode = actor === owner ? 2 : 0,
       source = '';
+    const subjects = this.subjects(actor);
     for (const f of this.chain(id)) {
-      const direct = this.grants.get(actor)?.get(f.id) ?? 0;
-      if (direct > mode) {
-        mode = direct;
-        source = f.name;
+      for (const subject of subjects) {
+        const direct = this.grants.get(subject)?.get(f.id) ?? 0;
+        if (direct > mode) {
+          mode = direct;
+          const via = subject === everyone ? 'All clients' : this.roles.get(subject)?.name;
+          source = via ? via + ' · ' + f.name : f.name;
+        }
       }
     }
     return { mode, source };
+  }
+  saveRole(id: string, name: string) {
+    if (id && !this.roles.has(id)) missing();
+    name = name.trim();
+    if (
+      !name ||
+      name.toLowerCase() === 'all clients' ||
+      name.length > 64 ||
+      !name.isWellFormed() ||
+      /[\x00-\x1f]/.test(name) ||
+      this.rows('SELECT 1 FROM roles WHERE name=? COLLATE NOCASE AND id<>?', name, id).length
+    )
+      throw new Problem(422, 'invalid_role');
+    const key = id || 'role-' + randomUUID();
+    this.db.prepare('INSERT INTO roles VALUES(?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name').run(key, name);
+    this.touchPolicy();
+    return key;
+  }
+  removeRole(id: string) {
+    if (!this.roles.has(id)) missing();
+    this.db.prepare('DELETE FROM grants WHERE client=?').run(id);
+    this.db.prepare('DELETE FROM roles WHERE id=?').run(id);
+    this.touchPolicy();
+  }
+  member(role: string, client: string, add: boolean) {
+    if (!this.roles.has(role)) missing();
+    this.db
+      .prepare(add ? 'INSERT OR IGNORE INTO members VALUES(?,?)' : 'DELETE FROM members WHERE role=? AND client=?')
+      .run(role, client);
+    this.touchPolicy();
   }
   require(actor: string, id: string, edit = false) {
     const { mode } = this.access(actor, id);
@@ -115,7 +165,8 @@ export class Library {
   }
   path(id: string, actor = owner) {
     const chain = this.chain(id);
-    const first = actor === owner ? 0 : chain.findIndex((f) => this.grants.get(actor)?.has(f.id));
+    const subjects = this.subjects(actor);
+    const first = actor === owner ? 0 : chain.findIndex((f) => subjects.some((k) => this.grants.get(k)?.has(f.id)));
     if (first < 0) missing();
     return chain
       .slice(first)
@@ -123,7 +174,13 @@ export class Library {
       .join(' / ');
   }
   audience(id: string) {
-    return [...this.grants.keys()].map((client) => [client, this.access(client, id).mode]).filter(([, mode]) => mode);
+    // Include the default for future callers and actual members, even those without direct grants.
+    const callers = new Set([everyone, ...[...this.grants.keys()].filter((k) => !this.roles.has(k))]);
+    for (const role of this.roles.values()) for (const key of role.members) callers.add(key);
+    return [...callers]
+      .sort()
+      .map((client) => [client, this.access(client, id).mode])
+      .filter(([, mode]) => mode);
   }
   changeGrant(client: string, id: string, mode: number) {
     this.chain(id);
@@ -150,6 +207,7 @@ export class Library {
         'INSERT INTO folders VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET parent=excluded.parent,name=excluded.name',
       )
       .run(id, parent, name);
+    this.folders.set(id, { id, parent, name });
   }
   removeFolder(id: string) {
     this.chain(id);
@@ -169,7 +227,7 @@ export class Library {
   snapshot(id: string, v: number) {
     return this.rows<Snapshot>('SELECT * FROM versions WHERE id=? AND version=?', id, v)[0] ?? missing();
   }
-  write(actor: string, op: string, a: Args) {
+  write(actor: string, op: string, a: Args, newId?: string) {
     const now = Date.now();
     this.db.prepare('DELETE FROM receipts WHERE expires<=?').run(now);
     const digest = hash(Object.entries(a).sort());
@@ -183,7 +241,7 @@ export class Library {
     }
     const old = op === 'createSkill' ? undefined : this.head(a.id, actor);
     if (old?.deleted && op !== 'restore') missing();
-    const id = old?.id ?? randomUUID(),
+    const id = old?.id ?? newId ?? randomUUID(),
       dest = a.folderId ?? old?.folderId ?? missing();
     if (old) this.require(actor, old.folderId, true);
     this.require(actor, dest, true);

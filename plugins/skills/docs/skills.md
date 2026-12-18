@@ -11,23 +11,48 @@ Each Skills connection stores a library of instructions on this Switchboard inst
 
 1. Add a **Skills** connection using **Local library**. Give the connection a name, such as **Library**.
 2. Open **Skills** on its connection card and choose **Initialize library**. Only the owner can administer the library through a signed-in web session.
-3. Choose **New folder** to organize skills. Create more folders inside an existing one to build a hierarchy. On narrow screens use **Show details** to reach the folder actions.
-4. Create a separate API token or MCP authorization per workspace. Select the library connection. A new authorization sees no folders until you grant access.
-5. In **Skills → Access**, select the client and a folder. Choose **Grant read** or **Grant edit**, review the effective permissions and select **Save access**.
+3. Choose **New folder** to organize skills. Create more folders inside an existing one to build a hierarchy.
+4. Create an API token or MCP authorization per workspace and select this connection.
+5. Open a folder and choose **Access**. Set grants, choose **Review changes**, check the affected folders and choose **Save access**.
 
-If two authorizations have the same name, give them distinctive names on the API tokens page. The short identifier shown beside a name distinguishes authorizations within this library. Refreshing an OAuth access token retains access. Replacing a token or removing and re-adding this connection requires new grants.
+## Share a folder
 
-## Share only the intended folders
+Each row controls one grant on the open folder. **Effective now** shows the saved permission, including grants from parents and roles. Review changes to see the proposed result. A grant covers this folder and every current and future subfolder. It never grants access to a parent or sibling.
 
-A grant covers all current and future descendants. Read allows discovery and reading live skills. Edit also allows creation, edits and deletion. An editor can move a skill between writable folders with the same audience and permissions. Only the owner can move folders, change the audience or access history.
+| Row | Who gets the grant |
+| --- | --- |
+| All clients | Every current and future token or MCP authorization that can use this connection |
+| Role | All current and future members of that role |
+| Client | Just the selected authorization |
 
-For example, give both agents Read on **Personal** and **Company**. Under **Customers**, give the first agent Edit on **Customer X** and the second Edit on **Customer Y**. Leave **Customers** itself ungranted. Each agent sees its own customer as an entry point. Granting the parent would expose every customer.
+**Read** allows discovery and reading live skills. **Write** includes Read, creation, edits and deletion. The API calls this mode `Edit`. A writer can move a skill between writable folders with the same audience and permissions. Only the owner can manage folders, roles, access, history and library copies.
 
-The strongest permission applies. To let a client edit only one part of a shared library, grant Read on the parent and Edit on that child. **Remove direct grant** leaves any inherited or independent grants in effect. There are no deny rules. To exclude a branch, grant only the branches that should be visible. To revoke everything immediately, revoke the token. Clients may retain text they already received.
+**None** removes the direct grant in that row. The strongest remaining grant wins. For example, give **All clients** Read on a common folder and give one role Write on a child. Removing that role grant leaves Read in place. There are no deny rules. To keep a branch private, share only its siblings. Check root access carefully since it covers the entire library.
+
+## Group clients by role
+
+1. Choose **Manage roles → New role**. Give the role a name such as **Customer X**.
+2. Select **Member** for each client working on that customer. Choose **Review changes** and **Save access**.
+3. Open the **Customer X** folder, choose **Access** and set the role’s row to **Read** or **Write**. Leave the parent unshared to keep other customers private.
+4. To add another client later, update the role’s members once. The new member inherits every folder shared with that role.
+
+A client can belong to several roles. Deleting a role removes all its grants and memberships. Direct grants and other roles remain. For more than 30 rows, save each page before continuing.
+
+The short identifier beside each client distinguishes authorizations with similar names. Refreshing OAuth tokens retains membership. A replacement token or a client that lost and regained this connection needs new individual grants and memberships. **All clients** still applies. Revoke a token to cut off its access immediately. Clients may retain text they already received.
+
+## Download or upload a library copy
+
+Choose **Import & export → Download copy** from any folder to save the whole library as a JSON file. It contains empty folders and the latest version of every live skill. Keep this file private. Deleted skills, history, clients, roles and grants stay on the original instance.
+
+- On a fresh connection, choose **Upload copy** before initializing to create a private library.
+- In an existing library, choose **Import & export → Upload copy**. Check the displayed root access first. The import creates a new **Imported library** folder under the root and inherits root permissions. It never replaces existing folders or skills.
+- Imported skills start at version 1. Links between included skills point to the new copies. If a folder or document fails validation, the entire import rolls back.
+
+Files are limited to 16 MiB. Imports support up to 256 folder levels. If you see dropdowns instead of a matrix and no file controls, update Switchboard to a version supporting view controls v1.
 
 ## Write and link skills
 
-Open a folder, select **New skill** and replace the example. Use a single-line name and description in the front matter, then add instructions.
+Open a folder and choose **New skill**. Enter the name, when to use the skill and the instructions. Choose **Edit SKILL.md** to paste or edit a complete document like this one.
 
 ```markdown
 ---
