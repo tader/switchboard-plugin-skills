@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/tader/switchboard-plugin-skills/compare/v1.0.0...v1.1.0) (2026-12-18)
+
+
+### Features
+
+* manage folder access by role and import or export skill libraries ([#3](https://github.com/tader/switchboard-plugin-skills/issues/3)) ([73f822c](https://github.com/tader/switchboard-plugin-skills/commit/73f822ca3d1d015f3bd24e39ae03c650ed31e344))
+
 ## 1.0.0 (2026-12-17)
 
 
