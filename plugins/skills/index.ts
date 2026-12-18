@@ -174,7 +174,7 @@ export default function setup(ctx: PluginContext) {
         id: 'skills',
         name: 'Skills',
         icon: 'icon.svg',
-        views: [makeView(open)],
+        views: [makeView(open, ctx.capabilities.viewControls === 1)],
         localOperations,
         authMethods: [
           {

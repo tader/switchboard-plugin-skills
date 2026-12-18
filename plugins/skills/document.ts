@@ -41,11 +41,11 @@ export function parseDocument(text: string) {
   return { name, description, markdown };
 }
 
-export function links(markdown: string) {
+export function links(markdown: string, visit?: (id: string, line: number, start: number) => void) {
   const ids = new Set<string>();
   let fence = '',
     span = '';
-  for (const line of markdown.split('\n').slice(4)) {
+  for (const [index, line] of markdown.split('\n').slice(4).entries()) {
     if (fence) {
       if (line.trim().startsWith(fence) && [...line.trim()].every((c) => c === fence[0])) fence = '';
       continue;
@@ -66,6 +66,7 @@ export function links(markdown: string) {
       }
       if (span) continue;
       if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(m[1])) throw new Problem(422, 'invalid_link');
+      visit?.(m[1], index + 4, m.index + m[0].length - 1 - m[1].length);
       ids.add(m[1]);
     }
   }
