@@ -40,12 +40,16 @@ export class Library {
   roles = new Map<string, string>();
   private membership = new Map<string, string>();
   grants = new Map<string, Map<string, number>>();
-  constructor(dir: string, binding: string) {
+  constructor(dir: string | null, binding: string) {
     if (!/^[0-9a-f]{64}$/.test(binding)) throw Error('Invalid binding');
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const file = join(dir, binding + '.db');
-    this.db = new DatabaseSync(file);
-    chmodSync(file, 0o600);
+    if (dir === null) {
+      this.db = new DatabaseSync(':memory:');
+    } else {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = join(dir, binding + '.db');
+      this.db = new DatabaseSync(file);
+      chmodSync(file, 0o600);
+    }
     this.db.exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON;
    CREATE TABLE IF NOT EXISTS policy(singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision TEXT NOT NULL);
    INSERT OR IGNORE INTO policy VALUES(1,hex(randomblob(16)));
