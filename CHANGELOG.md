@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/tader/switchboard-plugin-skills/compare/v1.2.0...v2.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* store skill libraries in isolated persistent storage ([#7](https://github.com/tader/switchboard-plugin-skills/issues/7))
+
+### Features
+
+* store skill libraries in isolated persistent storage ([#7](https://github.com/tader/switchboard-plugin-skills/issues/7)) ([18881e3](https://github.com/tader/switchboard-plugin-skills/commit/18881e3abc449a9364adfd4522169635083ee1f5))
+
 ## [1.2.0](https://github.com/tader/switchboard-plugin-skills/compare/v1.1.0...v1.2.0) (2026-12-18)
 
 
