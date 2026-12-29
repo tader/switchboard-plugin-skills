@@ -3,23 +3,5 @@
   "name": "Skills",
   "version": "2.0.0",
   "description": "Manage versioned SKILL.md instructions and share folders with selected clients.",
-  "icon": "icon.svg",
-  "main": "isolated.ts",
-  "modules": [
-    "index.ts",
-    "persistent.ts",
-    "store.ts",
-    "view.ts",
-    "document.ts",
-    "access.ts",
-    "copy.ts"
-  ],
-  "permissions": {
-    "version": 1,
-    "required": [
-      {
-        "type": "storage"
-      }
-    ]
-  }
+  "icon": "icon.svg"
 }

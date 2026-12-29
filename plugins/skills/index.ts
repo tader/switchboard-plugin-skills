@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { LocalResult, LocalOperation, LocalOperationContext, PluginContext } from './types/api.d.ts';
+import type { LocalOperation, LocalOperationContext, PluginContext } from './types/api.d.ts';
 import { Problem, links, missing } from './document.ts';
 import { Library, hash, type Args, type Summary } from './store.ts';
 import { makeView } from './view.ts';
@@ -85,29 +85,6 @@ function read(lib: Library, op: string, a: Args, actor: string) {
   return { items: batch, ...(next < items.length ? { nextCursor: next + '.' + hash([signature, next]) } : {}) };
 }
 
-export function readOperation(id: string) {
-  const readOnly = ['listFolders', 'listSkills', 'getSkill'].includes(id);
-  if (!readOnly && !['createSkill', 'updateSkill', 'deleteSkill'].includes(id)) throw Error('Unknown operation');
-  return readOnly;
-}
-
-export function runOperation(lib: Library, id: string, input: Args, context: LocalOperationContext): LocalResult {
-  const readOnly = readOperation(id);
-  const { callerKey, checkAccess } = context;
-  checkAccess();
-  try {
-    const data = lib.transaction(
-      checkAccess,
-      () => (readOnly ? read(lib, id, input, callerKey) : lib.write(callerKey, id, input)),
-      context,
-    );
-    return { status: id === 'createSkill' ? 201 : 200, data };
-  } catch (e) {
-    if (e instanceof Problem) return { status: e.status, code: e.message, version: e.version };
-    throw e;
-  }
-}
-
 export default function setup(ctx: PluginContext) {
   if (ctx.capabilities?.localOperations !== 1 || ctx.capabilities.connectionViews !== 1)
     throw Error('Update Switchboard to enable local operations and connection views.');
@@ -116,49 +93,6 @@ export default function setup(ctx: PluginContext) {
     if (!stores.has(key)) stores.set(key, new Library(ctx.dataDir, key));
     return stores.get(key)!;
   }
-  const localOperations = operations(open);
-  return {
-    services: [
-      {
-        id: 'skills',
-        name: 'Skills',
-        icon: 'icon.svg',
-        views: [makeView(open, ctx.capabilities.viewControls === 1, ctx.capabilities.viewSelectors === 1)],
-        localOperations,
-        authMethods: [
-          {
-            id: 'library',
-            name: 'Local library',
-            connect({ connection }) {
-              return {
-                credentials: {},
-                account: { id: connection?.account?.id ?? randomUUID(), label: 'Local library' },
-              };
-            },
-            connectionPolicyTarget(c) {
-              return c.account?.id;
-            },
-            beforeDelete(_connection, binding) {
-              if (!binding) throw Error('Missing library binding');
-              const lib = open(binding.storageKey);
-              if (lib.rows('SELECT 1 FROM folders LIMIT 1').length)
-                throw Error('Purge the library in Skills before disconnecting.');
-            },
-            authorize() {
-              throw Error('Use local operations');
-            },
-          },
-        ],
-      },
-    ],
-    dispose() {
-      for (const lib of stores.values()) lib.db.close();
-      stores.clear();
-    },
-  } satisfies import('./types/api.d.ts').PluginInstance;
-}
-
-export function operations(open: (key: string) => Library) {
   function operation(
     id: string,
     summary: string,
@@ -173,8 +107,20 @@ export function operations(open: (key: string) => Library) {
       outputSchema,
       readOnly,
       run(input, context: LocalOperationContext) {
-        context.checkAccess();
-        return runOperation(open(context.storageKey), id, input, context);
+        const { storageKey, callerKey, checkAccess } = context;
+        checkAccess();
+        const lib = open(storageKey);
+        try {
+          const data = lib.transaction(
+            checkAccess,
+            () => (readOnly ? read(lib, id, input, callerKey) : lib.write(callerKey, id, input)),
+            context,
+          );
+          return { status: id === 'createSkill' ? 201 : 200, data };
+        } catch (e) {
+          if (e instanceof Problem) return { status: e.status, code: e.message, version: e.version };
+          throw e;
+        }
       },
     };
   }
@@ -224,5 +170,43 @@ export function operations(open: (key: string) => Library) {
       false,
     ),
   ];
-  return localOperations;
+  return {
+    services: [
+      {
+        id: 'skills',
+        name: 'Skills',
+        icon: 'icon.svg',
+        views: [makeView(open, ctx.capabilities.viewControls === 1, ctx.capabilities.viewSelectors === 1)],
+        localOperations,
+        authMethods: [
+          {
+            id: 'library',
+            name: 'Local library',
+            connect({ connection }) {
+              return {
+                credentials: {},
+                account: { id: connection?.account?.id ?? randomUUID(), label: 'Local library' },
+              };
+            },
+            connectionPolicyTarget(c) {
+              return c.account?.id;
+            },
+            beforeDelete(_connection, binding) {
+              if (!binding) throw Error('Missing library binding');
+              const lib = open(binding.storageKey);
+              if (lib.rows('SELECT 1 FROM folders LIMIT 1').length)
+                throw Error('Purge the library in Skills before disconnecting.');
+            },
+            authorize() {
+              throw Error('Use local operations');
+            },
+          },
+        ],
+      },
+    ],
+    dispose() {
+      for (const lib of stores.values()) lib.db.close();
+      stores.clear();
+    },
+  } satisfies import('./types/api.d.ts').PluginInstance;
 }

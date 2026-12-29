@@ -9,7 +9,7 @@ Each Skills connection stores a library of instructions on this Switchboard inst
 
 ## Set up a library
 
-1. Add a **Skills** connection using **Local connection**. Give the connection a name, such as **Library**.
+1. Add a **Skills** connection using **Local library**. Give the connection a name, such as **Library**.
 2. Open **Skills** on its connection card and choose **Initialize library**. Only the owner can administer the library through a signed-in web session.
 3. Choose **New folder** to organize skills. Create more folders inside an existing one to build a hierarchy.
 4. Create an API token or MCP authorization per workspace and select this connection directly or through a Switchboard client role.
@@ -25,7 +25,7 @@ Each row controls one grant on the open folder. **Effective now** shows the save
 | Role | All current and future members of that role |
 | Client | Just the selected authorization |
 
-**Read** allows discovery and reading live skills. **Write** includes Read, creation, edits and deletion. The API calls this mode `Edit`. A writer can move a skill between writable folders with the same audience and permissions. Only the owner can manage folders, access, and history.
+**Read** allows discovery and reading live skills. **Write** includes Read, creation, edits and deletion. The API calls this mode `Edit`. A writer can move a skill between writable folders with the same audience and permissions. Only the owner can manage folders, access, history and library copies.
 
 **None** removes the direct grant in that row. The strongest remaining grant wins. For example, give **All clients** Read on a common folder and give one role Write on a child. Removing that role grant leaves Read in place. There are no deny rules. To keep a branch private, share only its siblings. Check root access carefully since it covers the entire library.
 
@@ -41,29 +41,21 @@ Changing a client’s role replaces its inherited role grants. Individual grants
 
 Renaming a role preserves its grants. Removing this connection from the role and adding it back restores the role’s grants. A new role with the same name as a deleted role starts without those grants.
 
-## Upgrade an existing library
+### Upgrading from library roles
 
-This version runs in an isolated worker with storage permission only. Use a Switchboard version with isolated local operations and offline migration support. Back up the entire instance before upgrading. You can migrate directly from versions 1.0.0, 1.1.0 and 1.2.0.
+When you first open an existing library after upgrading, Skills converts each old role’s grants into individual grants for its members, keeping the strongest permission per folder. It then removes the library’s role definitions and memberships. It never matches roles by name. To manage these permissions centrally, set up the Switchboard role and its folder grants, then review **Clients** and remove redundant individual grants. Otherwise those individual grants continue to apply when a client changes roles.
 
-In version 1.1.0, roles belonged to a single library. Migration converts each former member’s access into individual folder grants. When grants overlap, the strongest grant wins. A Switchboard role with the same name receives no access from this conversion. Review the individual grants after upgrading. To manage them as a group again, grant a Switchboard client role access and remove redundant individual grants. Version 1.2.0 already uses Switchboard roles and keeps those role assignments.
+If you only see client rows and an upgrade notice, update Switchboard to a version that exposes client roles to plugins.
 
-Install and approve the isolated version. Stop Switchboard. In the Switchboard installation, use the same data directory and secret key as the server. Replace `CONNECTION_ID` with the existing connection ID, including its `c_` prefix.
+## Download or upload a library copy
 
-```sh
-npm run migrate:local -- skills CONNECTION_ID
-```
+Choose **Import & export → Download copy** from any folder to save the whole library as a JSON file. It contains empty folders and the latest version of every live skill. Keep this file private. Deleted skills, history, clients, roles and grants stay on the original instance.
 
-Check the connection, plugin source, digest and database size in the preview. Only if they match, copy the returned `review` value into the command below.
+- On a fresh connection, choose **Upload copy** before initializing to create a private library.
+- In an existing library, choose **Import & export → Upload copy**. Check the displayed root access first. The import creates a new **Imported library** folder under the root and inherits root permissions. It never replaces existing folders or skills.
+- Imported skills start at version 1. Links between included skills point to the new copies. If a folder or document fails validation, the entire import rolls back.
 
-```sh
-npm run migrate:local -- skills CONNECTION_ID --apply REVIEW_CODE
-```
-
-Repeat for each existing library and restart Switchboard. Check the folders, grants and history. The original database remains protected by the same filesystem permissions. Retain the backup. If interrupted, repeat the preview and retry only if it matches. If Switchboard reports conflicting destination data, stop and check the backup and installed version.
-
-## Storage limits
-
-The complete library, including history, deleted versions and request receipts, must fit in 8 MiB of JSON and 2,160 KiB after compression. The offline source file must be at most 32 MiB. Oversized conversions and writes fail without trimming history. Large groups with many overlapping grants can also exceed the conversion limit. Keep the original database and check the role memberships before retrying. This version uses dropdowns for access and does not offer JSON import or download. Use an instance backup to preserve data.
+Files are limited to 16 MiB. Imports support up to 256 folder levels. If you see dropdowns instead of a matrix and no file controls, update Switchboard to a version supporting view controls v1.
 
 ## Write and link skills
 
